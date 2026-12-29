@@ -34,10 +34,13 @@ interface ConfettiParticle {
       <!-- Confetti canvas behind the content -->
       <canvas #confettiCanvas class="confetti-canvas"></canvas>
 
+      <div class="popup" role="dialog" aria-modal="true" aria-label="Kết quả ván" [class.wide]="isWinner && paymentReport.length > 0" (click)="$event.stopPropagation()">
+
       @if (isWinner) {
         <header class="t-header win-header" (click)="$event.stopPropagation()">
           <button type="button" class="back-btn" (click)="dismissed.emit()" aria-label="Đóng">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          <svg class="ico-back" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          <svg class="ico-x" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
           <span class="t-title header-title">Kết quả ván</span>
         </header>
@@ -135,6 +138,8 @@ interface ConfettiParticle {
         </div>
       </div>
 
+      </div>
+
       <!-- Image Preview Modal -->
       @if (generatedImageUrl()) {
         <div class="image-modal" (click)="closeImageModal($event)">
@@ -167,6 +172,8 @@ interface ConfettiParticle {
     @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
     .confetti-canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
 
+    .popup { flex: 1 0 auto; display: flex; flex-direction: column; }
+    .ico-x { display: none; }
     .win-header { flex-shrink: 0; min-height: 64px; }
     .header-title { font-size: 20px; }
     .back-btn { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--card); }
@@ -249,6 +256,16 @@ interface ConfettiParticle {
     .image-hint { font-size: 12px; color: var(--muted); text-align: center; line-height: 1.5; }
 
     @media (min-width: 768px) {
+      .overlay { align-items: center; justify-content: center; padding: 24px; background: var(--overlay); overflow: hidden; }
+      .popup {
+        flex: 0 1 auto; width: min(480px, 100%); max-height: 100%; overflow-y: auto;
+        border-radius: 22px; background: var(--paper); box-shadow: 0 24px 60px rgba(42, 26, 18, 0.35);
+      }
+      .popup.wide { width: min(800px, 100%); }
+      .win-header { min-height: 56px; }
+      .back-btn { order: 3; margin-left: auto; }
+      .ico-back { display: none; }
+      .ico-x { display: block; }
       .hero { padding: 28px 16px; }
       .body { padding-top: 24px; }
       .actions { margin-top: 8px; }

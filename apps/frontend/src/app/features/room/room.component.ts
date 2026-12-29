@@ -531,7 +531,7 @@ interface SheetInfo {
             </button>
           }
           @if (gameStatus() === 'preparing' && isOwner()) {
-            <button class="t-btn bar-main" (click)="startGame()">Bắt đầu ván ({{ readyCount().ready }}/{{ readyCount().total }} sẵn sàng)</button>
+            <button class="t-btn bar-main bar-start" (click)="startGame()">Bắt đầu ván<small>{{ readyCount().ready }}/{{ readyCount().total }} sẵn sàng</small></button>
           }
           @if (gameStatus() === 'active' && !isPenalized() && myTickets().length > 0) {
             <div class="bar-kinh">
@@ -806,7 +806,7 @@ interface SheetInfo {
     .t-btn { flex-shrink: 0; }
     .t-btn.danger-text { color: var(--red); }
 
-    .audio-suspended-banner { width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--gold); color: var(--ink); border-radius: 0; font-size: 14px; }
+    .audio-suspended-banner { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(88px + env(safe-area-inset-bottom, 0px)); z-index: 270; width: max-content; min-height: 44px; padding: 0 20px; display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--gold); color: var(--ink); border-radius: 22px; box-shadow: 0 6px 18px rgba(42, 26, 18, 0.3); font-size: 14px; }
 
     .sticky-top { position: sticky; top: 0; z-index: 100; }
     .room-header { display: flex; align-items: center; gap: 6px; height: 60px; padding: 0 8px; background: var(--red); color: var(--card); }
@@ -934,6 +934,8 @@ interface SheetInfo {
     .bar-btn ng-icon { font-size: 22px; }
     .unread-badge { position: absolute; top: 0; right: 4px; min-width: 18px; height: 18px; padding: 0 5px; background: var(--red); color: var(--card); font-size: 10px; border-radius: 9px; display: flex; align-items: center; justify-content: center; }
     .bar-main { flex: 100 1 0; min-width: 0; padding: 4px 10px; font-size: 15px; line-height: 1.25; }
+    .bar-start { flex-direction: column; gap: 0; white-space: nowrap; }
+    .bar-start small { font: 500 11px/1.3 var(--font-body); }
     .bar-kinh { flex: 100 1 0; min-width: 0; --kinh-h: 56px; --kinh-fs: 28px; }
     .bar-kinh app-kinh-button { display: block; }
     .bar-kinh ::ng-deep .win-detected-info, .bar-kinh ::ng-deep .no-win-hint { display: none; }
@@ -945,7 +947,7 @@ interface SheetInfo {
       .room-header.preparing .price { display: none; }
       .room-header h2 { flex: 0 1 auto; }
       /* The call button shares the row with the ball: smaller words so they still fit */
-      .stage-col:has(.host-call) ::ng-deep .reading { font-size: 15px; }
+      .stage-col:has(.host-call) ::ng-deep .reading { font-size: 15px; line-height: 20px; }
     }
 
     @media (min-width: 768px) {
@@ -978,6 +980,7 @@ interface SheetInfo {
       .offline-banner { top: 60px; bottom: auto; }
       .host-call { display: none; }
       .app-toast { bottom: 24px; }
+      .audio-suspended-banner { bottom: 24px; }
       .inline-kinh { display: block; position: sticky; bottom: 0; z-index: 245; width: 100%; max-width: 340px; margin: 0 auto; padding: 4px 0 8px; background: var(--paper); --kinh-h: 64px; --kinh-fs: 32px; }
       .desktop-sidebar { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 72px; height: calc(100dvh - 84px); }
       .inline-controls { flex-shrink: 0; max-height: 55%; overflow-y: auto; }

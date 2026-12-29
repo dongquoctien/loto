@@ -116,6 +116,7 @@ type TabType = 'players' | 'chat';
     </ng-template>
   `,
   styles: [`
+    .tab-label { white-space: nowrap; }
     :host {
       display: flex;
       flex-direction: column;

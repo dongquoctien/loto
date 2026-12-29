@@ -188,7 +188,7 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
           type="text"
           [(ngModel)]="newMessage"
           name="message"
-          [placeholder]="chatService.ready() ? 'Nhắn cả phòng...' : 'Đang kết nối lại...'"
+          [placeholder]="chatService.ready() ? 'Nhắn tin...' : 'Đang kết nối lại...'"
           autocomplete="off"
           maxlength="500"
           (input)="onTyping()"

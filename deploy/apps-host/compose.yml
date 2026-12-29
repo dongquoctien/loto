@@ -1,0 +1,85 @@
+# Loto on the apps host, next to (not managed by) the apps host's deploy agent.
+# Publishes no port: the edge Caddy reaches loto-web and loto-backend over the apps-edge network.
+name: loto
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: loto-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?}
+      MYSQL_DATABASE: loto_db
+      MYSQL_USER: loto_user
+      MYSQL_PASSWORD: ${DB_PASSWORD:?}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --innodb-buffer-pool-size=128M
+      - --performance-schema=OFF
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      # over TCP: the temporary server of the first start listens on the socket only
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysqladmin ping -h 127.0.0.1 -u loto_user"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: 768m
+    networks: [internal]
+
+  backend:
+    build:
+      context: ./src
+      dockerfile: Dockerfile.backend
+      target: production
+    container_name: loto-backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DB_HOST: loto-mysql
+      DB_PORT: 3306
+      DB_USERNAME: loto_user
+      DB_PASSWORD: ${DB_PASSWORD:?}
+      DB_DATABASE: loto_db
+      JWT_SECRET: ${JWT_SECRET:?}
+      JWT_EXPIRATION: 30d
+      CORS_ORIGIN: https://loto.dwapps.online
+      UPLOAD_DIR: ./uploads
+    volumes:
+      - uploads_data:/app/apps/backend/uploads
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      # any HTTP answer means the server is up
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/rooms').then(()=>process.exit(0),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    mem_limit: 512m
+    security_opt: ["no-new-privileges:true"]
+    networks: [internal, edge]
+
+  web:
+    build:
+      context: ./src
+      dockerfile: Dockerfile.frontend
+    container_name: loto-web
+    restart: unless-stopped
+    mem_limit: 128m
+    security_opt: ["no-new-privileges:true"]
+    networks: [edge]
+
+networks:
+  internal: {}
+  edge:
+    external: true
+    name: apps-edge
+
+volumes:
+  mysql_data:
+  uploads_data:

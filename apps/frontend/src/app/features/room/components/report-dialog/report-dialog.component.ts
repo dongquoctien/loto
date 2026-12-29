@@ -1,4 +1,4 @@
-import { Component, output, signal, computed, inject } from '@angular/core';
+import { Component, HostListener, output, signal, computed, inject } from '@angular/core';
 import { ReportService } from '../../../../core/services/report.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { netByCounterpart, settle } from './settlement';
@@ -11,10 +11,12 @@ const AVATAR_COLORS = ['#6a4c93', '#1f5d3a', '#1f4e79', '#c75a12', '#9e1b16'];
   selector: 'app-report-dialog',
   standalone: true,
   template: `
-    <div class="page" role="dialog" aria-modal="true" aria-label="Tất toán">
+    <div class="page" (click)="onBackdrop($event)">
+     <div class="popup" role="dialog" aria-modal="true" aria-label="Tất toán">
       <header class="t-header page-header">
         <button type="button" class="back-btn" (click)="close.emit()" aria-label="Đóng">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          <svg class="ico-back" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          <svg class="ico-x" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
         <h2 class="t-title">Tất toán</h2>
         @if (reportService.roomReport(); as room) {
@@ -120,6 +122,7 @@ const AVATAR_COLORS = ['#6a4c93', '#1f5d3a', '#1f4e79', '#c75a12', '#9e1b16'];
           }
         </div>
       </div>
+     </div>
     </div>
   `,
   styles: [`
@@ -128,6 +131,8 @@ const AVATAR_COLORS = ['#6a4c93', '#1f5d3a', '#1f4e79', '#c75a12', '#9e1b16'];
       display: flex; flex-direction: column;
       background: var(--paper); color: var(--ink);
     }
+    .popup { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .ico-x { display: none; }
     .page-header { flex-shrink: 0; min-height: 64px; }
     .page-header h2 { font-size: 22px; white-space: nowrap; }
     .back-btn {
@@ -191,6 +196,16 @@ const AVATAR_COLORS = ['#6a4c93', '#1f5d3a', '#1f4e79', '#c75a12', '#9e1b16'];
     @keyframes spin { to { transform: rotate(360deg); } }
 
     @media (min-width: 768px) {
+      .page { align-items: center; justify-content: center; padding: 24px; background: var(--overlay); }
+      /* a fixed height, so switching tabs does not resize the popup */
+      .popup {
+        flex: none; width: min(900px, 100%); height: min(600px, 100%);
+        overflow: hidden; border-radius: 22px; background: var(--paper); box-shadow: 0 24px 60px rgba(42, 26, 18, 0.35);
+      }
+      .page-header { min-height: 56px; }
+      .back-btn { order: 3; }
+      .ico-back { display: none; }
+      .ico-x { display: block; }
       .layout {
         display: grid; align-content: start; align-items: start;
         grid-template-columns: minmax(0, 18rem) minmax(0, 26rem);
@@ -208,6 +223,15 @@ const AVATAR_COLORS = ['#6a4c93', '#1f5d3a', '#1f4e79', '#c75a12', '#9e1b16'];
 })
 export class ReportDialogComponent {
   close = output<void>();
+
+  onBackdrop(event: Event): void {
+    if (event.target === event.currentTarget) this.close.emit();
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape() {
+    this.close.emit();
+  }
 
   reportService = inject(ReportService);
   private authService = inject(AuthService);

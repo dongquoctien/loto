@@ -1,0 +1,34 @@
+# Loto (loto.dwapps.online). Written by deploy/apps-host/deploy.sh of the loto repo, not by the deploy agent.
+loto.dwapps.online {
+	header {
+		Strict-Transport-Security "max-age=86400"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	encode gzip
+	rate_limit {
+		zone loto_auth {
+			match {
+				path /api/auth/*
+			}
+			key {remote_host}
+			events 30
+			window 60s
+		}
+		zone loto_requests {
+			key {remote_host}
+			events 1500
+			window 10s
+		}
+	}
+	@backend path /api/* /socket.io/* /uploads/*
+	handle @backend {
+		reverse_proxy loto-backend:3000 {
+			stream_close_delay 30m
+		}
+	}
+	handle {
+		reverse_proxy loto-web:4000
+	}
+}
