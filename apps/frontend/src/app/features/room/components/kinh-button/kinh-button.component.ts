@@ -39,61 +39,38 @@ interface DetectedWin {
     </div>
   `,
   styles: [`
-    .kinh-wrapper {
-      text-align: center;
-    }
+    .kinh-wrapper { text-align: center; }
     .win-detected-info {
-      background: rgba(0, 164, 0, 0.15);
-      border: 1px solid #00A400;
-      border-radius: 8px;
-      padding: 8px 12px;
-      color: #00A400;
+      background: var(--card);
+      border: 2px solid var(--green);
+      border-radius: 10px;
+      padding: 6px 12px;
+      color: var(--green);
       font-size: 13px;
-      font-weight: 600;
+      font-weight: 700;
       margin-bottom: 8px;
-      animation: pulse 1.5s ease-in-out infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.7; }
     }
     .kinh-main-btn {
       width: 100%;
-      padding: 20px;
-      background: linear-gradient(135deg, #ff6b6b, #e94560);
-      border: none;
-      color: white;
-      font-size: 28px;
-      font-weight: 800;
-      border-radius: 12px;
-      cursor: pointer;
-      letter-spacing: 6px;
-      box-shadow: 0 4px 20px rgba(233, 69, 96, 0.5);
-      transition: all 0.2s;
-      font-family: inherit;
-      text-transform: uppercase;
+      height: var(--kinh-h, 64px);
+      background: var(--red);
+      color: var(--gold);
+      font: 400 var(--kinh-fs, 32px) var(--font-head);
+      letter-spacing: 4px;
+      border-radius: 999px;
+      box-shadow: 0 4px 0 var(--red-deep);
     }
-    .kinh-main-btn.has-win {
-      animation: glow 1.5s ease-in-out infinite;
-    }
+    .kinh-main-btn.has-win { animation: glow 1s ease-in-out infinite; }
     @keyframes glow {
-      0%, 100% { box-shadow: 0 4px 20px rgba(233, 69, 96, 0.5); }
-      50% { box-shadow: 0 4px 40px rgba(233, 69, 96, 0.9), 0 0 60px rgba(233, 69, 96, 0.4); }
+      0%, 100% { box-shadow: 0 4px 0 var(--red-deep), 0 0 0 2px var(--gold); }
+      50% { box-shadow: 0 4px 0 var(--red-deep), 0 0 0 7px var(--gold); }
     }
-    .kinh-main-btn:hover:not(:disabled) {
-      transform: translateY(-3px);
-      box-shadow: 0 8px 30px rgba(233, 69, 96, 0.6);
+    @media (prefers-reduced-motion: reduce) {
+      .kinh-main-btn.has-win { animation: none; box-shadow: 0 4px 0 var(--red-deep), 0 0 0 4px var(--gold); }
     }
-    .kinh-main-btn:disabled {
-      opacity: 0.4;
-      cursor: not-allowed;
-      animation: none;
-    }
-    .no-win-hint {
-      color: #B0B3B8;
-      font-size: 12px;
-      margin-top: 6px;
-    }
+    .kinh-main-btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 var(--red-deep); }
+    .kinh-main-btn:disabled { opacity: 0.55; }
+    .no-win-hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
   `],
 })
 export class KinhButtonComponent {

@@ -60,6 +60,11 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
+    // Checked after the password, so it tells nothing to someone who does not know it
+    if (user.isBanned) {
+      throw new UnauthorizedException('Tài khoản đã bị khóa');
+    }
+
     const token = this.generateToken(user);
 
     return {

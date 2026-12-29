@@ -5,9 +5,6 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   iconoirSearch,
   iconoirRefresh,
-  iconoirEye,
-  iconoirEditPencil,
-  iconoirTrash,
   iconoirXmark,
   iconoirCheck,
   iconoirWarningTriangle,
@@ -15,7 +12,6 @@ import {
   iconoirUser,
   iconoirGroup,
   iconoirPlay,
-  iconoirPause,
   iconoirNavArrowLeft,
   iconoirNavArrowRight,
 } from '@ng-icons/iconoir';
@@ -39,9 +35,6 @@ type ModalType = 'view' | 'edit' | 'close' | 'delete' | 'removePlayer' | null;
     provideIcons({
       iconoirSearch,
       iconoirRefresh,
-      iconoirEye,
-      iconoirEditPencil,
-      iconoirTrash,
       iconoirXmark,
       iconoirCheck,
       iconoirWarningTriangle,
@@ -49,7 +42,6 @@ type ModalType = 'view' | 'edit' | 'close' | 'delete' | 'removePlayer' | null;
       iconoirUser,
       iconoirGroup,
       iconoirPlay,
-      iconoirPause,
       iconoirNavArrowLeft,
       iconoirNavArrowRight,
     }),
@@ -57,28 +49,28 @@ type ModalType = 'view' | 'edit' | 'close' | 'delete' | 'removePlayer' | null;
   template: `
     <div class="room-management">
       <header class="page-header">
-        <h1>Quản lý Phòng</h1>
-        <button class="btn-refresh" (click)="loadRooms()">
+        <h1>Phòng</h1>
+        <button class="btn btn-secondary" (click)="loadRooms()">
           <ng-icon name="iconoirRefresh"></ng-icon>
           Làm mới
         </button>
       </header>
 
       <!-- Stats Cards -->
-      <div class="stats-grid">
+      <div class="stats">
         <div class="stat-card">
           <div class="stat-value">{{ stats()?.total || 0 }}</div>
           <div class="stat-label">Tổng phòng</div>
         </div>
-        <div class="stat-card waiting">
+        <div class="stat-card">
           <div class="stat-value">{{ stats()?.waiting || 0 }}</div>
           <div class="stat-label">Đang chờ</div>
         </div>
-        <div class="stat-card playing">
+        <div class="stat-card">
           <div class="stat-value">{{ stats()?.playing || 0 }}</div>
           <div class="stat-label">Đang chơi</div>
         </div>
-        <div class="stat-card closed">
+        <div class="stat-card">
           <div class="stat-value">{{ stats()?.closed || 0 }}</div>
           <div class="stat-label">Đã đóng</div>
         </div>
@@ -95,7 +87,7 @@ type ModalType = 'view' | 'edit' | 'close' | 'delete' | 'removePlayer' | null;
             (input)="onSearchChange()"
           />
         </div>
-        <select [(ngModel)]="statusFilter" (change)="onFilterChange()">
+        <select aria-label="Lọc trạng thái" [(ngModel)]="statusFilter" (change)="onFilterChange()">
           <option value="">Tất cả trạng thái</option>
           <option value="waiting">Đang chờ</option>
           <option value="playing">Đang chơi</option>
@@ -110,7 +102,8 @@ type ModalType = 'view' | 'edit' | 'close' | 'delete' | 'removePlayer' | null;
 
       <!-- Room Table -->
       @if (!loading() && rooms().length > 0) {
-        <div class="table-container">
+        <div class="table-card">
+          <div class="table-scroll">
           <table class="data-table">
             <thead>
               <tr>
@@ -148,27 +141,21 @@ type ModalType = 'view' | 'edit' | 'close' | 'delete' | 'removePlayer' | null;
                     }
                   </td>
                   <td>{{ formatDate(room.createdAt) }}</td>
-                  <td class="actions">
-                    <button class="btn-icon" title="Xem chi tiết" (click)="viewRoom(room)">
-                      <ng-icon name="iconoirEye"></ng-icon>
-                    </button>
-                    <button class="btn-icon" title="Chỉnh sửa" (click)="editRoom(room)">
-                      <ng-icon name="iconoirEditPencil"></ng-icon>
-                    </button>
+                  <td>
+                    <div class="actions">
+                    <button class="row-btn" title="Xem chi tiết" (click)="viewRoom(room)">Xem</button>
+                    <button class="row-btn" title="Chỉnh sửa" (click)="editRoom(room)">Sửa</button>
                     @if (room.status !== 'closed') {
-                      <button class="btn-icon warning" title="Đóng phòng" (click)="confirmClose(room)">
-                        <ng-icon name="iconoirPause"></ng-icon>
-                      </button>
+                      <button class="row-btn" title="Đóng phòng" (click)="confirmClose(room)">Đóng</button>
                     }
-                    <button class="btn-icon danger" title="Xóa phòng" (click)="confirmDelete(room)">
-                      <ng-icon name="iconoirTrash"></ng-icon>
-                    </button>
+                    <button class="row-btn" title="Xóa phòng" (click)="confirmDelete(room)">Xóa</button>
+                    </div>
                   </td>
                 </tr>
               }
             </tbody>
           </table>
-        </div>
+          </div>
 
         <!-- Pagination -->
         <div class="pagination">
@@ -177,18 +164,21 @@ type ModalType = 'view' | 'edit' | 'close' | 'delete' | 'removePlayer' | null;
           </span>
           <div class="page-buttons">
             <button
+              class="page-btn" aria-label="Trang trước"
               [disabled]="currentPage() <= 1"
               (click)="goToPage(currentPage() - 1)"
             >
               <ng-icon name="iconoirNavArrowLeft"></ng-icon>
             </button>
             <button
+              class="page-btn" aria-label="Trang sau"
               [disabled]="currentPage() >= totalPages()"
               (click)="goToPage(currentPage() + 1)"
             >
               <ng-icon name="iconoirNavArrowRight"></ng-icon>
             </button>
           </div>
+        </div>
         </div>
       }
 
@@ -202,15 +192,15 @@ type ModalType = 'view' | 'edit' | 'close' | 'delete' | 'removePlayer' | null;
 
       <!-- View Room Modal -->
       @if (modalType() === 'view' && selectedRoom()) {
-        <div class="modal-backdrop" (click)="closeModal()">
-          <div class="modal" (click)="$event.stopPropagation()">
-            <div class="modal-header">
+        <div class="t-overlay" (click)="closeModal()">
+          <div class="t-dialog" (click)="$event.stopPropagation()">
+            <div class="dialog-header">
               <h2>Chi tiết phòng</h2>
-              <button class="btn-close" (click)="closeModal()">
+              <button class="close-btn" aria-label="Đóng" (click)="closeModal()">
                 <ng-icon name="iconoirXmark"></ng-icon>
               </button>
             </div>
-            <div class="modal-body">
+            <div class="dialog-body">
               <div class="detail-grid">
                 <div class="detail-item">
                   <label>Mã phòng</label>
@@ -288,15 +278,15 @@ type ModalType = 'view' | 'edit' | 'close' | 'delete' | 'removePlayer' | null;
 
       <!-- Edit Room Modal -->
       @if (modalType() === 'edit' && selectedRoom()) {
-        <div class="modal-backdrop" (click)="closeModal()">
-          <div class="modal" (click)="$event.stopPropagation()">
-            <div class="modal-header">
+        <div class="t-overlay" (click)="closeModal()">
+          <div class="t-dialog" (click)="$event.stopPropagation()">
+            <div class="dialog-header">
               <h2>Chỉnh sửa phòng</h2>
-              <button class="btn-close" (click)="closeModal()">
+              <button class="close-btn" aria-label="Đóng" (click)="closeModal()">
                 <ng-icon name="iconoirXmark"></ng-icon>
               </button>
             </div>
-            <div class="modal-body">
+            <div class="dialog-body">
               <form (ngSubmit)="saveRoom()">
                 <div class="form-group">
                   <label>Tên phòng</label>
@@ -346,9 +336,9 @@ type ModalType = 'view' | 'edit' | 'close' | 'delete' | 'removePlayer' | null;
                     max="50"
                   />
                 </div>
-                <div class="form-actions">
-                  <button type="button" class="btn-cancel" (click)="closeModal()">Hủy</button>
-                  <button type="submit" class="btn-save" [disabled]="saving()">
+                <div class="dialog-actions">
+                  <button type="button" class="btn btn-secondary" (click)="closeModal()">Hủy</button>
+                  <button type="submit" class="btn btn-primary" [disabled]="saving()">
                     {{ saving() ? 'Đang lưu...' : 'Lưu' }}
                   </button>
                 </div>
@@ -360,13 +350,13 @@ type ModalType = 'view' | 'edit' | 'close' | 'delete' | 'removePlayer' | null;
 
       <!-- Close Room Confirm Modal -->
       @if (modalType() === 'close' && selectedRoom()) {
-        <div class="modal-backdrop" (click)="closeModal()">
-          <div class="modal modal-sm" (click)="$event.stopPropagation()">
-            <div class="modal-header warning">
+        <div class="t-overlay" (click)="closeModal()">
+          <div class="t-dialog" (click)="$event.stopPropagation()">
+            <div class="dialog-header warning">
               <ng-icon name="iconoirWarningTriangle"></ng-icon>
               <h2>Đóng phòng</h2>
             </div>
-            <div class="modal-body">
+            <div class="dialog-body">
               <p>Bạn có chắc muốn đóng phòng <strong>{{ selectedRoom()!.name }}</strong>?</p>
               <p class="warning-text">Hành động này sẽ kết thúc game đang diễn ra (nếu có).</p>
               <div class="form-group">
@@ -376,9 +366,9 @@ type ModalType = 'view' | 'edit' | 'close' | 'delete' | 'removePlayer' | null;
                   placeholder="Nhập lý do đóng phòng..."
                 ></textarea>
               </div>
-              <div class="form-actions">
-                <button type="button" class="btn-cancel" (click)="closeModal()">Hủy</button>
-                <button type="button" class="btn-warning" (click)="doCloseRoom()" [disabled]="saving()">
+              <div class="dialog-actions">
+                <button type="button" class="btn btn-secondary" (click)="closeModal()">Hủy</button>
+                <button type="button" class="btn btn-warning" (click)="doCloseRoom()" [disabled]="saving()">
                   {{ saving() ? 'Đang xử lý...' : 'Đóng phòng' }}
                 </button>
               </div>
@@ -389,18 +379,18 @@ type ModalType = 'view' | 'edit' | 'close' | 'delete' | 'removePlayer' | null;
 
       <!-- Delete Room Confirm Modal -->
       @if (modalType() === 'delete' && selectedRoom()) {
-        <div class="modal-backdrop" (click)="closeModal()">
-          <div class="modal modal-sm" (click)="$event.stopPropagation()">
-            <div class="modal-header danger">
+        <div class="t-overlay" (click)="closeModal()">
+          <div class="t-dialog" (click)="$event.stopPropagation()">
+            <div class="dialog-header danger">
               <ng-icon name="iconoirWarningTriangle"></ng-icon>
               <h2>Xóa phòng</h2>
             </div>
-            <div class="modal-body">
+            <div class="dialog-body">
               <p>Bạn có chắc muốn xóa phòng <strong>{{ selectedRoom()!.name }}</strong>?</p>
               <p class="danger-text">Hành động này không thể hoàn tác!</p>
-              <div class="form-actions">
-                <button type="button" class="btn-cancel" (click)="closeModal()">Hủy</button>
-                <button type="button" class="btn-danger" (click)="doDeleteRoom()" [disabled]="saving()">
+              <div class="dialog-actions">
+                <button type="button" class="btn btn-secondary" (click)="closeModal()">Hủy</button>
+                <button type="button" class="btn btn-danger" (click)="doDeleteRoom()" [disabled]="saving()">
                   {{ saving() ? 'Đang xóa...' : 'Xóa phòng' }}
                 </button>
               </div>
@@ -411,13 +401,13 @@ type ModalType = 'view' | 'edit' | 'close' | 'delete' | 'removePlayer' | null;
 
       <!-- Remove Player Confirm Modal -->
       @if (modalType() === 'removePlayer' && selectedPlayer()) {
-        <div class="modal-backdrop" (click)="closeModal()">
-          <div class="modal modal-sm" (click)="$event.stopPropagation()">
-            <div class="modal-header warning">
+        <div class="t-overlay" (click)="closeModal()">
+          <div class="t-dialog" (click)="$event.stopPropagation()">
+            <div class="dialog-header warning">
               <ng-icon name="iconoirWarningTriangle"></ng-icon>
               <h2>Xóa người chơi</h2>
             </div>
-            <div class="modal-body">
+            <div class="dialog-body">
               <p>
                 Bạn có chắc muốn xóa
                 <strong>{{ selectedPlayer()!.displayName || selectedPlayer()!.username }}</strong>
@@ -430,9 +420,9 @@ type ModalType = 'view' | 'edit' | 'close' | 'delete' | 'removePlayer' | null;
                   placeholder="Nhập lý do..."
                 ></textarea>
               </div>
-              <div class="form-actions">
-                <button type="button" class="btn-cancel" (click)="closeModal()">Hủy</button>
-                <button type="button" class="btn-warning" (click)="doRemovePlayer()" [disabled]="saving()">
+              <div class="dialog-actions">
+                <button type="button" class="btn btn-secondary" (click)="closeModal()">Hủy</button>
+                <button type="button" class="btn btn-warning" (click)="doRemovePlayer()" [disabled]="saving()">
                   {{ saving() ? 'Đang xử lý...' : 'Xóa người chơi' }}
                 </button>
               </div>
@@ -442,584 +432,55 @@ type ModalType = 'view' | 'edit' | 'close' | 'delete' | 'removePlayer' | null;
       }
     </div>
   `,
+  styleUrls: ['../admin-shared.scss'],
   styles: [`
-    .room-management {
-      max-width: 1200px;
-      margin: 0 auto;
-    }
-
-    .page-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 24px;
-    }
-
-    .page-header h1 {
-      margin: 0;
-      font-size: 24px;
-      color: #1C1E21;
-    }
-
-    .btn-refresh {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 16px;
-      background: #1877F2;
-      color: white;
-      border: none;
-      border-radius: 8px;
-      cursor: pointer;
-      font-size: 14px;
-    }
-
-    .btn-refresh:hover {
-      background: #166FE5;
-    }
-
-    /* Stats */
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 16px;
-      margin-bottom: 24px;
-    }
-
-    .stat-card {
-      background: white;
-      padding: 20px;
-      border-radius: 12px;
-      text-align: center;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-    }
-
-    .stat-value {
-      font-size: 32px;
-      font-weight: 700;
-      color: #1C1E21;
-    }
-
-    .stat-label {
-      font-size: 14px;
-      color: #65676B;
-      margin-top: 4px;
-    }
-
-    .stat-card.waiting .stat-value { color: #F7B928; }
-    .stat-card.playing .stat-value { color: #31A24C; }
-    .stat-card.closed .stat-value { color: #65676B; }
-
-    /* Filters */
-    .filters {
-      display: flex;
-      gap: 16px;
-      margin-bottom: 24px;
-    }
-
-    .search-box {
-      flex: 1;
-      display: flex;
-      align-items: center;
-      background: white;
-      border: 1px solid #E4E6EB;
-      border-radius: 8px;
-      padding: 0 12px;
-    }
-
-    .search-box ng-icon {
-      color: #65676B;
-    }
-
-    .search-box input {
-      flex: 1;
-      border: none;
-      padding: 12px;
-      font-size: 14px;
-      outline: none;
-    }
-
-    .filters select {
-      padding: 12px 16px;
-      border: 1px solid #E4E6EB;
-      border-radius: 8px;
-      font-size: 14px;
-      background: white;
-      min-width: 180px;
-    }
-
-    /* Loading */
-    .loading {
-      text-align: center;
-      padding: 48px;
-      color: #65676B;
-    }
-
-    /* Table */
-    .table-container {
-      background: white;
-      border-radius: 12px;
-      overflow: hidden;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-    }
-
-    .data-table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-
-    .data-table th {
-      text-align: left;
-      padding: 16px;
-      background: #F0F2F5;
-      font-weight: 600;
-      font-size: 13px;
-      color: #65676B;
-      border-bottom: 1px solid #E4E6EB;
-    }
-
-    .data-table td {
-      padding: 16px;
-      border-bottom: 1px solid #E4E6EB;
-      font-size: 14px;
-    }
-
-    .data-table tr:hover {
-      background: #F7F8FA;
-    }
-
-    .room-code {
-      font-family: monospace;
-      font-weight: 600;
-      color: #1877F2;
-    }
-
-    .player-count {
-      background: #E7F3FF;
-      color: #1877F2;
-      padding: 4px 8px;
-      border-radius: 4px;
-      font-size: 13px;
-    }
-
-    .status-badge {
-      display: inline-block;
-      padding: 4px 12px;
-      border-radius: 20px;
-      font-size: 12px;
-      font-weight: 600;
-    }
-
-    .status-badge.waiting {
-      background: #FFF4E5;
-      color: #E8850C;
-    }
-
-    .status-badge.playing {
-      background: #E7F6EC;
-      color: #31A24C;
-    }
-
-    .status-badge.closed {
-      background: #F0F2F5;
-      color: #65676B;
-    }
-
-    .has-password {
-      color: #E8850C;
-    }
-
-    .no-password {
-      color: #BCC0C4;
-    }
-
-    .actions {
-      display: flex;
-      gap: 8px;
-    }
-
-    .btn-icon {
-      width: 32px;
-      height: 32px;
-      border: none;
-      background: #F0F2F5;
-      border-radius: 6px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #1C1E21;
-    }
-
-    .btn-icon:hover {
-      background: #E4E6EB;
-    }
-
-    .btn-icon.warning {
-      color: #E8850C;
-    }
-
-    .btn-icon.danger {
-      color: #FA383E;
-    }
-
-    /* Pagination */
-    .pagination {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 16px;
-      background: white;
-      border-radius: 0 0 12px 12px;
-    }
-
-    .page-info {
-      color: #65676B;
-      font-size: 14px;
-    }
-
-    .page-buttons {
-      display: flex;
-      gap: 8px;
-    }
-
-    .page-buttons button {
-      width: 36px;
-      height: 36px;
-      border: 1px solid #E4E6EB;
-      background: white;
-      border-radius: 8px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .page-buttons button:hover:not(:disabled) {
-      background: #F0F2F5;
-    }
-
-    .page-buttons button:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-
-    /* Empty State */
-    .empty-state {
-      text-align: center;
-      padding: 64px;
-      background: white;
-      border-radius: 12px;
-    }
-
-    .empty-state ng-icon {
-      font-size: 48px;
-      color: #BCC0C4;
-    }
-
-    .empty-state p {
-      margin-top: 16px;
-      color: #65676B;
-    }
-
-    /* Modal */
-    .modal-backdrop {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background: rgba(0,0,0,0.5);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 1000;
-    }
-
-    .modal {
-      background: white;
-      border-radius: 12px;
-      width: 90%;
-      max-width: 600px;
-      max-height: 90vh;
-      overflow-y: auto;
-    }
-
-    .modal.modal-sm {
-      max-width: 450px;
-    }
-
-    .modal-header {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 20px;
-      border-bottom: 1px solid #E4E6EB;
-    }
-
-    .modal-header h2 {
-      margin: 0;
-      flex: 1;
-      font-size: 18px;
-    }
-
-    .modal-header.warning {
-      background: #FFF4E5;
-    }
-
-    .modal-header.warning ng-icon {
-      color: #E8850C;
-      font-size: 24px;
-    }
-
-    .modal-header.danger {
-      background: #FFEBE9;
-    }
-
-    .modal-header.danger ng-icon {
-      color: #FA383E;
-      font-size: 24px;
-    }
-
-    .btn-close {
-      background: none;
-      border: none;
-      font-size: 20px;
-      cursor: pointer;
-      padding: 4px;
-      color: #65676B;
-    }
-
-    .modal-body {
-      padding: 20px;
-    }
-
-    /* Detail Grid */
-    .detail-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 16px;
-    }
-
-    .detail-item {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .detail-item label {
-      font-size: 12px;
-      color: #65676B;
-      text-transform: uppercase;
-    }
-
-    .detail-item span {
-      font-size: 14px;
-      color: #1C1E21;
-    }
-
-    .room-code-large {
-      font-family: monospace;
-      font-size: 18px !important;
-      font-weight: 700;
-      color: #1877F2 !important;
-    }
-
-    /* Players Section */
-    .players-section {
-      margin-top: 24px;
-      padding-top: 24px;
-      border-top: 1px solid #E4E6EB;
-    }
-
-    .players-section h3 {
-      margin: 0 0 16px;
-      font-size: 16px;
-    }
-
-    .players-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .player-item {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 12px;
-      background: #F7F8FA;
-      border-radius: 8px;
-    }
-
-    .player-item.owner {
-      background: #E7F3FF;
-    }
-
-    .player-info {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .player-name {
-      font-weight: 500;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .owner-badge {
-      font-size: 11px;
-      background: #1877F2;
-      color: white;
-      padding: 2px 8px;
-      border-radius: 4px;
-    }
-
-    .player-status {
-      font-size: 12px;
-      color: #65676B;
-    }
-
-    .player-status.online {
-      color: #31A24C;
-    }
-
-    .btn-remove {
-      padding: 6px 12px;
-      background: #FFEBE9;
-      color: #FA383E;
-      border: none;
-      border-radius: 6px;
-      font-size: 12px;
-      cursor: pointer;
-    }
-
-    .btn-remove:hover {
-      background: #FA383E;
-      color: white;
-    }
-
-    .no-players {
-      color: #65676B;
-      font-style: italic;
-    }
-
-    /* Form */
-    .form-group {
-      margin-bottom: 16px;
-    }
-
-    .form-group label {
-      display: block;
-      margin-bottom: 8px;
-      font-weight: 500;
-      font-size: 14px;
-    }
-
-    .form-group input,
-    .form-group select,
-    .form-group textarea {
-      width: 100%;
-      padding: 12px;
-      border: 1px solid #E4E6EB;
-      border-radius: 8px;
-      font-size: 14px;
-    }
-
-    .form-group textarea {
-      min-height: 80px;
-      resize: vertical;
-    }
-
-    .form-actions {
-      display: flex;
-      gap: 12px;
-      justify-content: flex-end;
-      margin-top: 24px;
-    }
-
-    .btn-cancel {
-      padding: 12px 24px;
-      background: #F0F2F5;
-      color: #1C1E21;
-      border: none;
-      border-radius: 8px;
-      cursor: pointer;
-      font-size: 14px;
-    }
-
-    .btn-save {
-      padding: 12px 24px;
-      background: #1877F2;
-      color: white;
-      border: none;
-      border-radius: 8px;
-      cursor: pointer;
-      font-size: 14px;
-    }
-
-    .btn-save:hover {
-      background: #166FE5;
-    }
-
-    .btn-save:disabled {
-      opacity: 0.7;
-      cursor: not-allowed;
-    }
-
-    .btn-warning {
-      padding: 12px 24px;
-      background: #E8850C;
-      color: white;
-      border: none;
-      border-radius: 8px;
-      cursor: pointer;
-      font-size: 14px;
-    }
-
-    .btn-danger {
-      padding: 12px 24px;
-      background: #FA383E;
-      color: white;
-      border: none;
-      border-radius: 8px;
-      cursor: pointer;
-      font-size: 14px;
-    }
-
-    .warning-text {
-      color: #E8850C;
-      font-size: 13px;
-    }
-
-    .danger-text {
-      color: #FA383E;
-      font-size: 13px;
-    }
-
-    /* Responsive */
-    @media (max-width: 768px) {
-      .stats-grid {
-        grid-template-columns: repeat(2, 1fr);
-      }
-
-      .filters {
-        flex-direction: column;
-      }
-
-      .filters select {
-        width: 100%;
-      }
-
-      .table-container {
-        overflow-x: auto;
-      }
-
-      .detail-grid {
-        grid-template-columns: 1fr;
-      }
+    .stats .stat-card { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+    .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .search-box { display: flex; flex: 1 1 240px; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-input); }
+    .search-box:focus-within { border-color: var(--red); }
+    .search-box ng-icon { flex-shrink: 0; color: var(--muted); }
+    .search-box input[type='text'] { flex: 1; min-width: 0; min-height: 42px; padding: 0; border: none; box-shadow: none; background: transparent; }
+    .filters select { flex: 1 1 100%; min-height: 44px; border-radius: var(--radius-input); background-color: var(--card); font-size: 14px; }
+
+    .room-code { font-weight: 700; letter-spacing: 0.5px; }
+    .player-count { font-family: var(--font-num); font-weight: 700; font-size: 16px; }
+    .status-badge { display: inline-block; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+    .status-badge.waiting { background: var(--gold-soft); color: var(--ink); }
+    .status-badge.playing { background: var(--green); color: var(--card); }
+    .status-badge.closed { background: var(--paper); color: var(--muted); }
+    .has-password { color: var(--red); }
+    .no-password { color: var(--muted); }
+    .actions { display: flex; gap: 5px; }
+    .page-buttons { display: flex; gap: 8px; }
+
+    .empty-state { padding: 48px 16px; text-align: center; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-card); color: var(--muted); }
+    .empty-state ng-icon { font-size: 44px; }
+
+    .dialog-header.warning ng-icon, .dialog-header.danger ng-icon { flex-shrink: 0; font-size: 24px; color: var(--red); }
+    .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .detail-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+    .detail-item label { font-size: 12px; color: var(--muted); }
+    .detail-item span { font-size: 14px; }
+    .detail-item .room-code-large { font-family: var(--font-num); font-weight: 700; font-size: 22px; color: var(--red); }
+
+    .players-section { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+    .players-section h3 { margin-bottom: 10px; font-size: 14px; }
+    .players-list { display: flex; flex-direction: column; gap: 8px; }
+    .player-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; background: var(--paper); border-radius: var(--radius-input); }
+    .player-item.owner { background: var(--gold-soft); }
+    .player-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+    .player-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; }
+    .owner-badge { padding: 2px 8px; border-radius: 8px; background: var(--red); color: var(--gold); font-size: 11px; }
+    .player-status { font-size: 12px; color: var(--muted); }
+    .player-status.online { color: var(--green); }
+    .btn-remove { flex-shrink: 0; min-width: 44px; min-height: 44px; padding: 0 12px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); color: var(--red); font-size: 12px; font-weight: 700; }
+    .no-players { color: var(--muted); }
+    .warning-text, .danger-text { color: var(--red); font-size: 13px; }
+    .dialog-body .dialog-actions { margin-top: 16px; }
+
+    @media (min-width: 768px) {
+      .filters select { flex: 0 0 200px; }
+      .t-dialog:has(.detail-grid) { width: 600px; }
     }
   `],
 })

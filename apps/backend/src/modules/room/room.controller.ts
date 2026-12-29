@@ -7,6 +7,26 @@ import { CreateRoomDto } from './dto/create-room.dto';
 import { UpdateRoomDto } from './dto/update-room.dto';
 import { JoinRoomDto } from './dto/join-room.dto';
 import { GameGateway } from '../gateway/game.gateway';
+import { RoomEntity } from './entities/room.entity';
+
+/**
+ * What someone outside the room may see. `players` keeps one empty entry per player
+ * because the lobby shows its length.
+ */
+function toPublicRoom(room: RoomEntity) {
+  const { owner, players, ...rest } = room.toJSON();
+  return {
+    ...rest,
+    owner: owner && {
+      id: owner.id,
+      username: owner.username,
+      displayName: owner.displayName,
+      avatarUrl: owner.avatarUrl,
+    },
+    players: players.map(() => ({})),
+    playerCount: players.length,
+  };
+}
 
 @Controller('rooms')
 @UseGuards(JwtAuthGuard)
@@ -30,12 +50,14 @@ export class RoomController {
 
   @Get()
   async listRooms() {
-    return this.roomService.listActiveRooms();
+    const rooms = await this.roomService.listActiveRooms();
+    return rooms.map(toPublicRoom);
   }
 
   @Get(':code')
-  async getRoomByCode(@Param('code') code: string) {
-    return this.roomService.findByCode(code);
+  async getRoomByCode(@Param('code') code: string, @CurrentUser() user: UserEntity) {
+    const room = await this.roomService.findByCode(code);
+    return room.players.some((p) => p.userId === user.id) ? room : toPublicRoom(room);
   }
 
   @Put(':id')

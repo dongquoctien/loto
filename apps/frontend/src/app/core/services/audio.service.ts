@@ -1,21 +1,22 @@
-import { Injectable } from '@angular/core';
+import { Injectable, signal } from '@angular/core';
 
 type SoundType = 'number-called' | 'kinh' | 'winner' | 'mark' | 'error' | 'join' | 'start' | 'near-win';
 
 export type VoicePack = 'default' | 'female' | 'male' | 'bede';
 
 export const VOICE_PACKS: { id: VoicePack; label: string; disabled?: boolean }[] = [
-  { id: 'default', label: 'Web Audio API (Mặc định)' },
+  { id: 'default', label: 'Chỉ chuông (không đọc số)' },
   { id: 'female', label: 'Nữ' },
   { id: 'male', label: 'Nam' },
-  { id: 'bede', label: 'Bê Đê' },
+  { id: 'bede', label: 'Vui nhộn' },
 ];
 
 @Injectable({ providedIn: 'root' })
 export class AudioService {
   private audioContext: AudioContext | null = null;
   private enabled = true;
-  private suspended = false;
+  /** True while the browser holds audio back until the user touches the page. */
+  readonly blocked = signal(false);
 
   /** Cached voice audio buffers: voicePack -> number -> AudioBuffer */
   private voiceCache = new Map<string, Map<number, AudioBuffer>>();
@@ -23,23 +24,20 @@ export class AudioService {
   private preloading = new Set<string>();
 
   constructor() {
-    // Track when AudioContext gets suspended (after sleep/background)
-    // But do NOT auto-resume - browsers block this without user interaction
+    // Browsers (iOS above all) only start audio from a gesture, so any tap or key unlocks it.
+    // Suspension after sleep/background is picked up the same way.
     if (typeof document !== 'undefined') {
+      const unlock = () => void this.resumeFromUserInteraction();
+      document.addEventListener('click', unlock, true);
+      document.addEventListener('keydown', unlock, true);
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && this.audioContext?.state === 'suspended') {
-          // Mark as suspended - will be resumed on next user interaction
-          this.suspended = true;
-        }
+        if (document.visibilityState === 'visible') this.syncBlocked();
       });
     }
   }
 
-  /**
-   * Check if audio is suspended and needs user interaction to resume.
-   */
-  isSuspended(): boolean {
-    return this.suspended || this.audioContext?.state === 'suspended';
+  private syncBlocked(): void {
+    this.blocked.set(!!this.audioContext && this.audioContext.state !== 'running');
   }
 
   /**
@@ -47,10 +45,10 @@ export class AudioService {
    * Call this from click handlers to ensure audio works after sleep/background.
    */
   async resumeFromUserInteraction(): Promise<void> {
-    if (this.audioContext?.state === 'suspended') {
+    if (this.audioContext && this.audioContext.state !== 'running') {
       try {
         await this.audioContext.resume();
-        this.suspended = false;
+        this.syncBlocked();
       } catch {
         // Resume failed - will try again on next interaction
       }
@@ -60,6 +58,8 @@ export class AudioService {
   private getContext(): AudioContext {
     if (!this.audioContext) {
       this.audioContext = new AudioContext();
+      this.audioContext.onstatechange = () => this.syncBlocked();
+      this.syncBlocked();
     }
     // Do NOT auto-resume here - browsers block this without user interaction
     // Instead, caller should use resumeFromUserInteraction() on click/tap

@@ -7,54 +7,42 @@ import { KinhClaimOverlayItem } from '@loto/shared';
   standalone: true,
   imports: [CommonModule],
   template: `
-    <div class="kinh-overlay-backdrop">
-      <div class="kinh-overlay-card">
+    <div class="t-overlay kinh-backdrop">
+      <div class="t-dialog kinh-card" role="alertdialog" aria-live="assertive">
+        <img src="/stickers/tet/cang.svg" alt="" class="sticker" />
+
         @if (claims.length === 1) {
           <!-- Single claim -->
-          <div class="kinh-header">HO KINH!</div>
-
-          <div class="claimant-info">
-            <div class="claimant-avatar">
-              @if (claims[0].avatarUrl) {
-                <img [src]="claims[0].avatarUrl" [alt]="claims[0].displayName" />
-              } @else {
-                <span>{{ claims[0].displayName?.charAt(0)?.toUpperCase() || '?' }}</span>
-              }
-            </div>
-            <div class="claimant-name">{{ claims[0].displayName }}</div>
-          </div>
-
-          <div class="win-type-label">{{ getWinTypeLabel(claims[0].winType) }}</div>
-
+          <h2 class="t-title kinh-title">{{ claims[0].displayName }} hô KINH!</h2>
+          <p class="hint">{{ getWinTypeLabel(claims[0].winType) }}</p>
           <div class="winning-numbers">
             @for (num of claims[0].winningNumbers; track num) {
-              <span class="win-num">{{ num }}</span>
+              <span class="win-num t-num">{{ num }}</span>
             }
           </div>
         } @else {
           <!-- Multiple claims -->
-          <div class="kinh-header">{{ claims.length }} NGƯỜI HÔ KINH!</div>
-
+          <h2 class="t-title kinh-title">{{ claims.length }} người hô KINH!</h2>
           <div class="multi-claims">
             @for (claim of claims; track claim.userId) {
               <div class="claim-entry">
-                <div class="claim-entry-top">
-                  <div class="claim-avatar">
+                <div class="claim-top">
+                  <span class="claim-avatar">
                     @if (claim.avatarUrl) {
-                      <img [src]="claim.avatarUrl" [alt]="claim.displayName" />
+                      <img [src]="claim.avatarUrl" alt="" />
                     } @else {
-                      <span>{{ claim.displayName?.charAt(0)?.toUpperCase() || '?' }}</span>
+                      {{ claim.displayName?.charAt(0)?.toUpperCase() || '?' }}
                     }
-                  </div>
-                  <div class="claim-info">
+                  </span>
+                  <span class="claim-info">
                     <span class="claim-name">{{ claim.displayName }}</span>
                     <span class="claim-type">{{ getWinTypeLabel(claim.winType) }}</span>
-                  </div>
-                  <span class="claim-order">#{{ claim.claimOrder }}</span>
+                  </span>
+                  <span class="claim-order t-num">#{{ claim.claimOrder }}</span>
                 </div>
-                <div class="claim-numbers">
+                <div class="winning-numbers">
                   @for (num of claim.winningNumbers; track num) {
-                    <span class="win-num-sm">{{ num }}</span>
+                    <span class="win-num small t-num">{{ num }}</span>
                   }
                 </div>
               </div>
@@ -62,223 +50,58 @@ import { KinhClaimOverlayItem } from '@loto/shared';
           </div>
         }
 
-        <div class="waiting-text">
-          <div class="waiting-spinner"></div>
-          Đang đợi chủ phòng soát vé...
+        <div class="waiting">
+          <span class="spinner"></span>
+          Chủ phòng đang dò vé. Tạm ngưng kêu số.
         </div>
       </div>
     </div>
   `,
   styles: [`
-    .kinh-overlay-backdrop {
-      position: fixed;
-      top: 0; left: 0; right: 0; bottom: 0;
-      background: rgba(0, 0, 0, 0.75);
-      z-index: 2000;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      animation: fadeIn 0.3s ease-out;
-    }
-    .kinh-overlay-card {
-      background: linear-gradient(145deg, #242526, #1a1a1b);
-      border: 2px solid #FF6B35;
-      border-radius: 16px;
-      padding: 28px 32px;
-      text-align: center;
-      max-width: 400px;
-      width: 90%;
-      max-height: 80vh;
-      overflow-y: auto;
-      box-shadow: 0 0 60px rgba(255, 107, 53, 0.3), 0 12px 40px rgba(0, 0, 0, 0.5);
+    .kinh-backdrop { z-index: 2000; justify-content: center; align-items: center; padding: 20px; animation: fadeIn 0.3s ease-out; }
+    .kinh-card {
+      width: 100%; max-width: 380px; max-height: 88dvh; border-radius: 22px;
+      align-items: center; text-align: center; padding: 18px 16px;
       animation: scaleIn 0.3s ease-out;
     }
-    .kinh-header {
-      font-size: 28px;
-      font-weight: 800;
-      color: #FF6B35;
-      text-transform: uppercase;
-      letter-spacing: 4px;
-      margin-bottom: 20px;
-      text-shadow: 0 0 20px rgba(255, 107, 53, 0.5);
-      animation: pulse 2s ease-in-out infinite;
-    }
-    .claimant-info {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 10px;
-      margin-bottom: 16px;
-    }
-    .claimant-avatar {
-      width: 64px;
-      height: 64px;
-      border-radius: 50%;
-      background: #3A3B3C;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
-      border: 3px solid #FF6B35;
-      box-shadow: 0 0 20px rgba(255, 107, 53, 0.3);
-    }
-    .claimant-avatar img {
-      width: 100%; height: 100%; object-fit: cover;
-    }
-    .claimant-avatar span {
-      color: #E4E6EB;
-      font-size: 26px;
-      font-weight: 700;
-    }
-    .claimant-name {
-      font-size: 18px;
-      font-weight: 700;
-      color: #E4E6EB;
-    }
-    .win-type-label {
-      font-size: 13px;
-      color: #B0B3B8;
-      margin-bottom: 14px;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-    }
-    .winning-numbers {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      justify-content: center;
-      margin-bottom: 20px;
-    }
+    .kinh-card > * { flex-shrink: 0; }
+    .sticker { width: 120px; height: 120px; object-fit: contain; }
+    .kinh-title { font-size: 27px; line-height: 1.25; color: var(--red); max-width: 100%; overflow-wrap: anywhere; }
+    .hint { font-size: 13px; color: var(--muted); }
+    .winning-numbers { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
     .win-num {
-      width: 40px;
-      height: 40px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, #FF6B35, #FF8F00);
-      color: white;
-      font-size: 16px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 2px 8px rgba(255, 107, 53, 0.3);
+      width: 44px; height: 44px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--gold); color: var(--ink); font-size: 22px;
     }
+    .win-num.small { width: 34px; height: 34px; font-size: 17px; }
 
-    /* Multi-claims */
-    .multi-claims {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      margin-bottom: 20px;
-    }
+    .multi-claims { width: 100%; display: flex; flex-direction: column; gap: 8px; }
     .claim-entry {
-      background: rgba(255, 107, 53, 0.08);
-      border: 1px solid rgba(255, 107, 53, 0.2);
-      border-radius: 10px;
-      padding: 12px;
+      display: flex; flex-direction: column; gap: 8px; padding: 10px;
+      background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-card);
     }
-    .claim-entry-top {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin-bottom: 8px;
-    }
+    .claim-top { display: flex; align-items: center; gap: 10px; text-align: left; }
     .claim-avatar {
-      width: 40px;
-      height: 40px;
-      border-radius: 50%;
-      background: #3A3B3C;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
-      border: 2px solid #FF6B35;
-      flex-shrink: 0;
+      width: 38px; height: 38px; flex-shrink: 0; border-radius: 50%; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--red); color: #fff; font-weight: 700;
     }
     .claim-avatar img { width: 100%; height: 100%; object-fit: cover; }
-    .claim-avatar span { color: #E4E6EB; font-size: 16px; font-weight: 700; }
-    .claim-info {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      flex: 1;
-      min-width: 0;
-    }
-    .claim-name {
-      font-size: 14px;
-      font-weight: 600;
-      color: #E4E6EB;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      max-width: 100%;
-    }
-    .claim-type { font-size: 11px; color: #B0B3B8; }
-    .claim-order {
-      font-size: 12px;
-      font-weight: 700;
-      color: #FF6B35;
-      flex-shrink: 0;
-    }
-    .claim-numbers {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 5px;
-      justify-content: center;
-    }
-    .win-num-sm {
-      width: 30px;
-      height: 30px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, #FF6B35, #FF8F00);
-      color: white;
-      font-size: 12px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
+    .claim-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .claim-name { font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .claim-type { font-size: 12px; color: var(--muted); }
+    .claim-order { font-size: 18px; color: var(--red); }
 
-    .waiting-text {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      color: #B0B3B8;
-      font-size: 14px;
-      padding-top: 8px;
-      border-top: 1px solid #3A3B3C;
-    }
-    .waiting-spinner {
-      width: 16px;
-      height: 16px;
-      border: 2px solid #3A3B3C;
-      border-top-color: #FF6B35;
-      border-radius: 50%;
+    .waiting { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; color: var(--muted); }
+    .spinner {
+      width: 16px; height: 16px; flex-shrink: 0; border-radius: 50%;
+      border: 2px solid var(--line); border-top-color: var(--red);
       animation: spin 0.8s linear infinite;
     }
-    @keyframes fadeIn {
-      from { opacity: 0; }
-      to { opacity: 1; }
-    }
-    @keyframes scaleIn {
-      from { opacity: 0; transform: scale(0.85); }
-      to { opacity: 1; transform: scale(1); }
-    }
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.7; }
-    }
-    @media (max-width: 420px) {
-      .kinh-overlay-card { padding: 20px 16px; }
-      .kinh-header { font-size: 22px; letter-spacing: 2px; }
-      .claimant-avatar { width: 52px; height: 52px; }
-      .claimant-name { font-size: 16px; }
-      .win-num { width: 34px; height: 34px; font-size: 14px; }
-      .win-num-sm { width: 26px; height: 26px; font-size: 11px; }
-    }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes scaleIn { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: scale(1); } }
+    @keyframes spin { to { transform: rotate(360deg); } }
   `],
 })
 export class KinhClaimOverlayComponent {

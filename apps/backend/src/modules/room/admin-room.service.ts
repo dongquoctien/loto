@@ -228,7 +228,7 @@ export class AdminRoomService {
   /**
    * Sanitize room for admin response (hide password hash)
    */
-  sanitizeForAdmin(room: RoomEntity): Omit<RoomEntity, 'password'> & { hasPassword: boolean } {
+  sanitizeForAdmin(room: RoomEntity): Omit<RoomEntity, 'password' | 'maskName' | 'toJSON'> & { hasPassword: boolean } {
     const { password, ...rest } = room;
     return {
       ...rest,

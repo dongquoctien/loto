@@ -1,4 +1,22 @@
-/* Global styles - Facebook-inspired theme */
+/* Global styles - "Lô Tô Tết" theme. Source of truth for the look: docs/mockup-tet.html */
+:root {
+  --red: #9e1b16;
+  --red-deep: #6e100d;
+  --gold: #f2b705;
+  --gold-soft: #fff4cc;
+  --paper: #fbf3e2;
+  --card: #fffdf7;
+  --ink: #2a1a12;
+  --muted: #7a6656;
+  --line: #e2d2b4;
+  --green: #1f5d3a;
+  --overlay: rgba(42, 26, 18, 0.6);
+  --font-head: 'Alfa Slab One', Georgia, serif;
+  --font-num: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --font-body: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --radius-card: 14px;
+  --radius-input: 10px;
+}
 * {
   margin: 0;
   padding: 0;
@@ -11,11 +29,11 @@ html {
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background: #F0F2F5;
-  color: #1C1E21;
+  background: var(--paper);
+  color: var(--ink);
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
@@ -55,10 +73,10 @@ textarea {
   display: block;
   width: 100%;
   padding: 10px 12px;
-  border: 1px solid #DDDFE2;
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: white;
-  color: #1C1E21;
+  background: var(--card);
+  color: var(--ink);
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
@@ -72,23 +90,23 @@ input[type="search"]:focus,
 input:not([type]):focus,
 textarea:focus,
 select:focus {
-  border-color: #1877F2;
-  box-shadow: 0 0 0 2px rgba(24, 119, 242, 0.2);
+  border-color: var(--red);
+  box-shadow: 0 0 0 2px rgba(158, 27, 22, 0.2);
 }
 
 input::placeholder,
 textarea::placeholder {
-  color: #8A8D91;
+  color: var(--muted);
   opacity: 1;
 }
 
 /* Select */
 select {
   padding: 10px 32px 10px 12px;
-  border: 1px solid #DDDFE2;
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23606770' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center;
-  color: #1C1E21;
+  background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23606770' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center;
+  color: var(--ink);
   cursor: pointer;
 }
 
@@ -130,7 +148,7 @@ input[type="radio"] {
   padding: 0;
   margin: 0;
   cursor: pointer;
-  border: 2px solid #BDBFC3;
+  border: 2px solid var(--line);
   border-radius: 6px;
   background: white;
   flex-shrink: 0;
@@ -144,8 +162,8 @@ input[type="radio"] {
 
 input[type="checkbox"]:checked,
 input[type="radio"]:checked {
-  background: #1877F2;
-  border-color: #1877F2;
+  background: var(--red);
+  border-color: var(--red);
 }
 
 input[type="checkbox"]:checked::after {
@@ -178,7 +196,7 @@ input[type="range"] {
   height: 4px;
   border: none;
   border-radius: 2px;
-  background: #DDDFE2;
+  background: var(--line);
   padding: 0;
 }
 
@@ -188,7 +206,7 @@ input[type="range"]::-webkit-slider-thumb {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: #1877F2;
+  background: var(--red);
   cursor: pointer;
   border: 2px solid white;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
@@ -198,7 +216,7 @@ input[type="range"]::-moz-range-thumb {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: #1877F2;
+  background: var(--red);
   cursor: pointer;
   border: 2px solid white;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
@@ -214,7 +232,7 @@ input[type="file"] {
 /* ===== End Form Elements Reset ===== */
 
 a {
-  color: #1877F2;
+  color: var(--red);
   text-decoration: none;
 }
 
@@ -223,70 +241,46 @@ a:hover {
 }
 
 ::selection {
-  background: rgba(24, 119, 242, 0.2);
+  background: rgba(158, 27, 22, 0.2);
 }
 
 /* ===== Custom Scrollbar ===== */
-/* For Webkit browsers (Chrome, Safari, Edge) */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
-  transition: background 0.2s;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.35);
-}
-
-::-webkit-scrollbar-thumb:active {
-  background: rgba(255, 255, 255, 0.5);
-}
-
-/* Hide scrollbar corner */
-::-webkit-scrollbar-corner {
-  background: transparent;
-}
-
-/* For Firefox */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
-}
-
-/* Light theme scrollbar (for light backgrounds like lobby) */
-.light-scrollbar::-webkit-scrollbar-thumb,
-body.light-theme ::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.15);
-}
-
-.light-scrollbar::-webkit-scrollbar-thumb:hover,
-body.light-theme ::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 0, 0, 0.25);
-}
-
-.light-scrollbar::-webkit-scrollbar-thumb:active,
-body.light-theme ::-webkit-scrollbar-thumb:active {
-  background: rgba(0, 0, 0, 0.35);
-}
-
-.light-scrollbar,
-body.light-theme * {
-  scrollbar-color: rgba(0, 0, 0, 0.15) transparent;
-}
-
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(42, 26, 18, 0.18); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(42, 26, 18, 0.3); }
+* { scrollbar-width: thin; scrollbar-color: rgba(42, 26, 18, 0.18) transparent; }
 /* ===== End Custom Scrollbar ===== */
 
 .avatar {
   width: 32px;
   height: 32px;
   border-radius: 50%;
+}
+
+/* ===== Shared pieces of the theme ===== */
+.t-header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--red); color: var(--card); }
+.t-title { font-family: var(--font-head); font-weight: 400; }
+.t-num { font-family: var(--font-num); font-weight: 700; }
+.t-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-card); }
+.t-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 48px; padding: 0 22px; border-radius: 24px;
+  font-family: var(--font-head); font-weight: 400; font-size: 16px;
+  background: var(--red); color: var(--gold);
+}
+.t-btn.gold { background: var(--gold); color: var(--ink); }
+.t-btn.ghost { background: var(--paper); color: var(--ink); }
+.t-btn.outline { background: var(--card); color: var(--red); border: 2px solid var(--red); }
+.t-btn.green { background: var(--green); color: var(--card); }
+/* Popups: bottom sheet on phones, centred card from tablet up */
+.t-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; justify-content: flex-end; background: var(--overlay); }
+.t-dialog {
+  background: var(--card); color: var(--ink); border-top: 4px solid var(--gold);
+  border-radius: 22px 22px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
+  max-height: 92dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;
+}
+@media (min-width: 768px) {
+  .t-overlay { justify-content: center; align-items: center; padding: 24px; }
+  .t-dialog { width: 420px; max-width: 100%; border-radius: 22px; }
 }

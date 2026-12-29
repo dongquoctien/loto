@@ -1,4 +1,6 @@
 import {
+  AfterInsert,
+  AfterUpdate,
   Entity,
   PrimaryGeneratedColumn,
   Column,
@@ -11,6 +13,8 @@ import {
 import { UserEntity } from '../../user/user.entity';
 import { RoomPlayerEntity } from './room-player.entity';
 import { GameSessionEntity } from '../../game/entities/game-session.entity';
+import { maskProfanity } from '@loto/shared';
+import { maskedColumn } from '../../../common/masked-column';
 
 @Entity('rooms')
 export class RoomEntity {
@@ -20,8 +24,20 @@ export class RoomEntity {
   @Column({ name: 'room_code', unique: true, length: 10 })
   roomCode: string;
 
-  @Column({ length: 100 })
+  @Column({ length: 100, transformer: maskedColumn })
   name: string;
+
+  /** Never send the room password hash out; clients only need to know that there is one. */
+  toJSON() {
+    return { ...this, password: this.password ? true : null };
+  }
+
+  /** A freshly saved entity still holds the raw text; mask it before it is returned. */
+  @AfterInsert()
+  @AfterUpdate()
+  maskName() {
+    if (this.name) this.name = maskProfanity(this.name);
+  }
 
   @Column({ name: 'owner_id' })
   ownerId: number;

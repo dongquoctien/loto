@@ -35,7 +35,7 @@ services:
       DB_USERNAME: ${DB_USERNAME:-loto_user}
       DB_PASSWORD: ${DB_PASSWORD:-loto_password}
       DB_DATABASE: ${DB_DATABASE:-loto_db}
-      JWT_SECRET: ${JWT_SECRET:-change-this-secret-in-production}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       PORT: 3000
     ports:
       - "3000:3000"

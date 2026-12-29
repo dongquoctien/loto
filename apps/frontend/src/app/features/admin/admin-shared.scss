@@ -1,0 +1,61 @@
+/* Pieces shared by the admin screens ("Lô Tô Tết" theme) */
+:host { display: block; min-width: 0; }
+
+.page-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.page-header h1 { font-family: var(--font-head); font-weight: 400; font-size: 22px; color: var(--ink); }
+.header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 0 20px; border-radius: 24px; border: 1px solid transparent;
+  font-size: 14px; font-weight: 700;
+}
+.btn-primary { background: var(--red); color: var(--gold); font-family: var(--font-head); font-weight: 400; font-size: 15px; }
+.btn-secondary { background: var(--card); color: var(--ink); border-color: var(--line); }
+.btn-danger { background: var(--red); color: var(--card); }
+.btn-warning { background: var(--gold); color: var(--ink); }
+
+/* Stat cards: label on top, big number below */
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.stat-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.stat-label { font-weight: 400; font-size: 12px; color: var(--muted); }
+.stat-value { font-family: var(--font-num); font-weight: 700; font-size: 26px; line-height: 1.2; color: var(--ink); overflow-wrap: anywhere; }
+
+/* Tables scroll sideways inside their own card */
+.table-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-card); overflow: hidden; }
+.table-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; padding: 10px 12px; background: var(--paper); font-size: 12px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+td { padding: 8px 12px; border-top: 1px solid var(--line); height: 48px; vertical-align: middle; white-space: nowrap; }
+th.right, td.right { text-align: right; }
+
+.row-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 44px; min-height: 44px; padding: 0 10px; border-radius: 8px;
+  background: var(--card); border: 1px solid var(--line); color: var(--red);
+  font-size: 12px; font-weight: 700; white-space: nowrap;
+}
+.row-btn:hover:not(:disabled) { background: var(--gold-soft); }
+
+.pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.page-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); color: var(--ink); font-size: 18px; }
+
+.loading, .empty { text-align: center; padding: 32px 16px; color: var(--muted); }
+
+/* Dialogs (on top of the global .t-overlay / .t-dialog) */
+.dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dialog-header h2 { flex: 1; font-family: var(--font-head); font-weight: 400; font-size: 18px; color: var(--red); }
+.close-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; font-size: 22px; color: var(--muted); }
+.dialog-body p { margin-bottom: 10px; overflow-wrap: anywhere; }
+.dialog-body .warning { color: var(--red); font-size: 14px; }
+.form-group { margin-bottom: 14px; min-width: 0; }
+.form-group label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 700; color: var(--ink); }
+.form-group input:not([type='checkbox']), .form-group select, .form-group textarea { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: var(--radius-input); }
+.form-group select { background-color: var(--card); }
+.form-group input:disabled { background: var(--paper); color: var(--muted); }
+.dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+
+@media (min-width: 768px) {
+  .page-header h1 { font-size: 24px; }
+  .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
