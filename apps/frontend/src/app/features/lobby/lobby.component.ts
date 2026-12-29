@@ -7,16 +7,8 @@ import { Subject, takeUntil } from 'rxjs';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   iconoirLock,
-  iconoirMicrophone,
-  iconoirTrophy,
-  iconoirTimer,
-  iconoirHandCard,
-  iconoirArrowSeparate,
-  iconoirArrowSeparateVertical,
   iconoirNavArrowDown,
   iconoirNavArrowUp,
-  iconoirOpenNewWindow,
-  iconoirFlashOff,
 } from '@ng-icons/iconoir';
 import { AuthService } from '../../core/services/auth.service';
 import { SocketService } from '../../core/services/socket.service';
@@ -51,356 +43,412 @@ interface Room {
   viewProviders: [
     provideIcons({
       iconoirLock,
-      iconoirMicrophone,
-      iconoirTrophy,
-      iconoirTimer,
-      iconoirHandCard,
-      iconoirArrowSeparate,
-      iconoirArrowSeparateVertical,
       iconoirNavArrowDown,
       iconoirNavArrowUp,
-      iconoirOpenNewWindow,
-      iconoirFlashOff,
     }),
   ],
   template: `
-    <div class="lobby-container">
+    <div class="lobby">
       <header class="lobby-header">
-        <h1>Lô Tô Online</h1>
-        <div class="user-info">
-          <a class="username-link desktop-only" href="javascript:void(0)" (click)="showProfile = true">
-            <span class="avatar-wrapper">
-              @if (user()?.avatarUrl) {
-                <img [src]="user()?.avatarUrl" alt="Avatar" class="avatar" />
-              } @else {
-                <span class="avatar avatar-placeholder">{{ user()?.displayName?.charAt(0)?.toUpperCase() || '?' }}</span>
+        <div class="brand">
+          <svg class="flower" viewBox="0 0 40 40" aria-hidden="true">
+            <g fill="var(--gold)">
+              @for (a of petals; track a) {
+                <ellipse cx="20" cy="10" rx="8" ry="10" [attr.transform]="'rotate(' + a + ' 20 20)'" />
               }
-              <span class="status-dot"></span>
-            </span>
-            <span class="display-name">{{ user()?.displayName }}</span>
-          </a>
-          <button class="desktop-only" (click)="logout()">Đăng xuất</button>
+            </g>
+            <circle cx="20" cy="20" r="4.5" fill="var(--red)" />
+          </svg>
+          <h1 class="t-title">Lô Tô Tết</h1>
+        </div>
 
-          <!-- Mobile dropdown -->
-          <div class="mobile-menu">
-            <button class="mobile-user-btn" (click)="showUserMenu = !showUserMenu">
-              <span class="avatar-wrapper">
-                @if (user()?.avatarUrl) {
-                  <img [src]="user()?.avatarUrl" alt="Avatar" class="avatar" />
-                } @else {
-                  <span class="avatar avatar-placeholder">{{ user()?.displayName?.charAt(0)?.toUpperCase() || '?' }}</span>
-                }
-                <span class="status-dot"></span>
-              </span>
-              <span class="mobile-display-name">{{ user()?.displayName }}</span>
-              <ng-icon name="iconoirNavArrowDown" class="dropdown-arrow"></ng-icon>
-            </button>
-            @if (showUserMenu) {
-              <div class="dropdown-backdrop" (click)="showUserMenu = false"></div>
-              <div class="dropdown-menu">
-                <button (click)="showProfile = true; showUserMenu = false">Hồ sơ</button>
-                <button (click)="logout()">Đăng xuất</button>
-              </div>
+        <form class="join-form" (ngSubmit)="joinRoom()">
+          <input
+            [(ngModel)]="joinCode"
+            name="joinCode"
+            placeholder="Nhập mã phòng"
+            aria-label="Mã phòng"
+            maxlength="6"
+            autocomplete="off"
+          />
+          <button type="submit" [disabled]="!joinCode">Vào</button>
+        </form>
+
+        <div class="user-menu">
+          <button
+            type="button"
+            class="user-btn"
+            aria-label="Tài khoản"
+            [attr.aria-expanded]="showUserMenu"
+            (click)="showUserMenu = !showUserMenu"
+          >
+            @if (user()?.avatarUrl) {
+              <img [src]="user()?.avatarUrl" alt="" class="user-avatar" />
+            } @else {
+              <span class="user-avatar">{{ user()?.displayName?.charAt(0)?.toUpperCase() || '?' }}</span>
             }
-          </div>
+            <span class="display-name">{{ user()?.displayName }}</span>
+          </button>
+          @if (showUserMenu) {
+            <div class="dropdown-backdrop" (click)="showUserMenu = false"></div>
+            <div class="dropdown-menu">
+              <button type="button" (click)="showProfile = true; showUserMenu = false">Hồ sơ</button>
+              <button type="button" (click)="logout()">Đăng xuất</button>
+            </div>
+          }
         </div>
       </header>
 
-      <div class="lobby-content">
-        <div class="join-section">
-          <h3>Vào Phòng Bằng Mã</h3>
-          <div class="join-form">
-            <input
-              [(ngModel)]="joinCode"
-              placeholder="Nhập mã phòng"
-              maxlength="6"
-            />
-            <button (click)="joinRoom()" [disabled]="!joinCode">Vào Phòng</button>
+      <main class="content">
+        @if (rooms().length) {
+          <div class="rooms-head">
+            <div>
+              <h2 class="t-title">
+                <span class="phone-only">Đang rủ chơi</span>
+                <span class="wide-only">Phòng đang rủ</span>
+                ({{ rooms().length }})
+              </h2>
+              <span class="online"><span class="online-dot"></span>{{ onlineCount() }} online</span>
+            </div>
+            <button type="button" class="t-btn gold open-btn wide-only" (click)="showCreate = true">+ Mở phòng</button>
           </div>
-        </div>
 
-        <div class="create-section">
-          <h3>Tạo Phòng Mới</h3>
-          <form (ngSubmit)="createRoom()">
-            <!-- Always visible -->
-            <div class="form-group">
-              <label>Tên phòng</label>
-              <input [(ngModel)]="roomName" name="roomName" required autocomplete="off" />
-            </div>
-            <div class="form-row">
-              <div class="form-group">
-                <label>Chế độ kêu số</label>
-                <select [(ngModel)]="callMode" name="callMode">
-                  <option value="auto">Tự động</option>
-                  <option value="manual">Thủ công</option>
-                </select>
+          <div class="room-list">
+            @for (room of rooms(); track room.id) {
+              <div
+                class="t-card room-card"
+                role="button"
+                tabindex="0"
+                (click)="joinByCode(room.roomCode)"
+                (keydown.enter)="joinByCode(room.roomCode)"
+              >
+                <span class="players t-num" [attr.aria-label]="(room.players?.length || 0) + ' người'">
+                  {{ room.players?.length || 0 }}
+                </span>
+                <div class="room-info">
+                  <div class="room-name">
+                    <span class="name">{{ room.name }}</span>
+                    @if (room.password) {
+                      <ng-icon name="iconoirLock" class="badge-icon" title="Phòng có mật khẩu" aria-label="Phòng có mật khẩu"></ng-icon>
+                    }
+                    @if (room.backgroundMusicUrl) {
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="music-badge" aria-label="Có nhạc nền">
+                        <circle cx="6" cy="18" r="3"/>
+                        <path d="M9 18V5l8-3v13"/>
+                        <circle cx="17" cy="15" r="3"/>
+                      </svg>
+                    }
+                  </div>
+                  <div class="room-line">{{ room.owner?.displayName || room.owner?.username }} làm chủ · mã {{ room.roomCode }}</div>
+                  <div class="room-line">
+                    {{ formatMoney(room.pricePerSheet) }} ·
+                    @if (room.callMode === 'auto') {
+                      kêu {{ room.autoCallInterval }} giây · giọng {{ getVoiceLabel(room.callVoice) }}
+                    } @else {
+                      chủ phòng tự kêu
+                    }
+                    · Kinh {{ getWinRules(room).toLowerCase() }}
+                    @if (room.allowHandsFree) {
+                      <span class="tag-hf">Rảnh tay</span>
+                    }
+                  </div>
+                </div>
+                <span class="enter wide-only">Vào</span>
               </div>
+            }
+          </div>
+
+          <img class="decor wide-only" src="/stickers/tet/nam-moi.svg" alt="" />
+        } @else if (roomsLoaded()) {
+          <div class="empty">
+            <img src="/stickers/tet/no-qua.svg" alt="" />
+            <h2 class="t-title">Chưa có phòng nào</h2>
+            <p>Mở phòng rồi gửi link rủ cả nhà vô chơi</p>
+            <span class="online"><span class="online-dot"></span>{{ onlineCount() }} online</span>
+            <button type="button" class="t-btn wide-only" (click)="showCreate = true">Mở phòng mới</button>
+          </div>
+        }
+      </main>
+
+      <div class="bottom-bar phone-only">
+        <button type="button" class="t-btn" (click)="showCreate = true">+ Mở phòng mới</button>
+      </div>
+
+      @if (showCreate) {
+        <div class="t-overlay" (click)="showCreate = false">
+          <div class="t-dialog" role="dialog" aria-modal="true" aria-labelledby="create-title" (click)="$event.stopPropagation()">
+            <h2 id="create-title" class="t-title dialog-title">Mở phòng mới</h2>
+            <form class="create-form" (ngSubmit)="createRoom()">
               <div class="form-group">
-                <label>Giọng kêu số</label>
-                <select [(ngModel)]="callVoice" name="callVoice">
-                  @for (v of voicePacks; track v.id) {
-                    <option [value]="v.id" [disabled]="v.disabled || false">{{ v.label }}{{ v.disabled ? ' (sắp có)' : '' }}</option>
-                  }
-                </select>
+                <label for="roomName">Tên phòng</label>
+                <input id="roomName" type="text" [(ngModel)]="roomName" name="roomName" required autocomplete="off" />
               </div>
-            </div>
-            <div class="form-group">
-              <label>Giá/tờ (VNĐ)</label>
-              <input type="text"
-                [ngModel]="priceDisplay"
-                (ngModelChange)="onPriceInput($event)"
-                (blur)="formatPrice()"
-                name="price"
-                inputmode="numeric" />
-            </div>
-            @if (callMode === 'auto') {
+
               <div class="form-group">
-                <label>Thời gian kêu số (giây)</label>
-                <div class="interval-options">
-                  @for (opt of intervalOptions; track opt) {
-                    <button type="button"
-                      class="interval-btn"
-                      [class.active]="autoCallInterval === opt"
-                      (click)="autoCallInterval = opt">
-                      {{ opt }}s
+                <span class="label">Giá mỗi tờ</span>
+                <div class="chips">
+                  @for (p of priceOptions; track p) {
+                    <button type="button" class="chip" [class.active]="!customPrice && pricePerSheet === p" (click)="selectPrice(p)">
+                      {{ formatMoney(p) }}
                     </button>
                   }
+                  <button type="button" class="chip" [class.active]="customPrice" (click)="customPrice = true">Khác</button>
+                </div>
+                @if (customPrice) {
+                  <input type="text"
+                    class="price-input"
+                    [ngModel]="priceDisplay"
+                    (ngModelChange)="onPriceInput($event)"
+                    (blur)="formatPrice()"
+                    name="price"
+                    aria-label="Giá mỗi tờ (VNĐ)"
+                    inputmode="numeric" />
+                }
+              </div>
+
+              <div class="form-group">
+                <span class="label">Kêu số</span>
+                <div class="chips">
+                  <button type="button" class="chip" [class.active]="callMode === 'auto'" (click)="callMode = 'auto'">Tự động</button>
+                  <button type="button" class="chip" [class.active]="callMode === 'manual'" (click)="callMode = 'manual'">Thủ công</button>
                 </div>
               </div>
-            }
 
-            <!-- Expandable section -->
-            <button type="button" class="expand-btn" (click)="showAdvanced = !showAdvanced">
+              <div class="call-options" [class.open]="showAdvanced">
+                <div class="form-group">
+                  <span class="label">Giọng kêu</span>
+                  <div class="chips">
+                    @for (v of voicePacks; track v.id) {
+                      <button type="button" class="chip" [class.active]="callVoice === v.id" [disabled]="v.disabled || false" (click)="callVoice = v.id">
+                        {{ v.id === 'default' ? 'Chỉ chuông' : v.label }}{{ v.disabled ? ' (sắp có)' : '' }}
+                      </button>
+                    }
+                  </div>
+                </div>
+                @if (callMode === 'auto') {
+                  <div class="form-group">
+                    <span class="label">Mấy giây một số</span>
+                    <div class="chips">
+                      @for (opt of intervalOptions; track opt) {
+                        <button type="button" class="chip" [class.active]="autoCallInterval === opt" (click)="autoCallInterval = opt">
+                          {{ opt }}
+                        </button>
+                      }
+                    </div>
+                  </div>
+                }
+              </div>
+
               @if (showAdvanced) {
-                <ng-icon name="iconoirNavArrowUp" class="expand-icon"></ng-icon> Ẩn tùy chọn
-              } @else {
-                <ng-icon name="iconoirNavArrowDown" class="expand-icon"></ng-icon> Tùy chọn nâng cao
-              }
-            </button>
-
-            @if (showAdvanced) {
-              <div class="advanced-options">
                 <div class="form-group">
-                  <label>Mật khẩu phòng (tùy chọn)</label>
-                  <input [(ngModel)]="roomPassword" name="roomPassword" placeholder="Để trống nếu không cần" maxlength="50" autocomplete="new-password" />
+                  <label for="roomPassword">Mật khẩu phòng (tùy chọn)</label>
+                  <input id="roomPassword" type="text" [(ngModel)]="roomPassword" name="roomPassword" placeholder="Để trống nếu không cần" maxlength="50" autocomplete="new-password" />
                   @if (roomPassword && roomPassword.length > 0 && roomPassword.length < 4) {
-                    <span class="field-hint error">Mật khẩu phải có ít nhất 4 ký tự</span>
+                    <span class="field-hint">Mật khẩu phải có ít nhất 4 ký tự</span>
                   }
                 </div>
                 <div class="form-group">
-                  <label>Nhạc nền YouTube (tùy chọn)</label>
-                  <input [(ngModel)]="backgroundMusicUrl" name="backgroundMusicUrl" placeholder="https://www.youtube.com/watch?v=..." maxlength="500" />
-                  <span class="field-hint">Link video YouTube làm nhạc chờ cho phòng</span>
+                  <label for="music">Nhạc nền YouTube (tùy chọn)</label>
+                  <input id="music" type="text" [(ngModel)]="backgroundMusicUrl" name="backgroundMusicUrl" placeholder="Dán link vào đây" maxlength="500" />
                 </div>
                 <div class="form-group">
-                  <label>Luật thắng (Kinh)</label>
-                  <div class="win-rules">
-                    <label class="checkbox-label">
-                      <input type="checkbox" [(ngModel)]="winHorizontal" name="winH" />
-                      <ng-icon name="iconoirArrowSeparate" class="rule-icon"></ng-icon> Hàng ngang
-                    </label>
-                    <label class="checkbox-label disabled" title="Không áp dụng trong lô tô">
-                      <input type="checkbox" [(ngModel)]="winVertical" name="winV" disabled />
-                      <ng-icon name="iconoirArrowSeparateVertical" class="rule-icon"></ng-icon> Hàng dọc
-                    </label>
-                    <label class="checkbox-label disabled" title="Không áp dụng trong lô tô">
-                      <input type="checkbox" [(ngModel)]="winDiagonal" name="winD" disabled />
-                      <ng-icon name="iconoirOpenNewWindow" class="rule-icon"></ng-icon> Đường chéo
-                    </label>
+                  <span class="label">Luật Kinh</span>
+                  <div class="chips">
+                    <button type="button" class="chip" [class.active]="winHorizontal" [attr.aria-pressed]="winHorizontal" (click)="winHorizontal = !winHorizontal">
+                      Hàng ngang
+                    </button>
                   </div>
                 </div>
                 <div class="form-group">
-                  <label>Chế độ chơi</label>
-                  <div class="win-rules">
-                    <label class="checkbox-label">
-                      <input type="checkbox" [(ngModel)]="allowHandsFree" name="allowHF" />
+                  <span class="label">Chế độ chơi</span>
+                  <div class="chips">
+                    <button type="button" class="chip" [class.active]="allowHandsFree" [attr.aria-pressed]="allowHandsFree" (click)="allowHandsFree = !allowHandsFree">
                       Cho phép Rảnh Tay
-                    </label>
+                    </button>
                   </div>
                 </div>
-              </div>
-            }
+              }
 
-            <button type="submit" [disabled]="!roomName || (roomPassword && roomPassword.length > 0 && roomPassword.length < 4)">Tạo Phòng</button>
-          </form>
-        </div>
+              <button type="button" class="expand-btn" [attr.aria-expanded]="showAdvanced" (click)="showAdvanced = !showAdvanced">
+                @if (showAdvanced) {
+                  Ẩn tùy chọn <ng-icon name="iconoirNavArrowUp"></ng-icon>
+                } @else {
+                  <span class="phone-only">Tùy chọn nâng cao</span>
+                  <span class="wide-only">Thêm: giọng kêu, tốc độ, mật khẩu, nhạc</span>
+                  <ng-icon name="iconoirNavArrowDown"></ng-icon>
+                }
+              </button>
 
-        <div class="rooms-section">
-          <h3>Phòng Đang Chờ ({{ rooms().length }})</h3>
-          @for (room of rooms(); track room.id) {
-            <div class="room-card" (click)="joinByCode(room.roomCode)">
-              <div class="room-card-top">
-                <div class="room-name">{{ room.name }}</div>
-                @if (room.password) {
-                  <ng-icon name="iconoirLock" class="lock-badge" title="Phòng có mật khẩu"></ng-icon>
-                }
-                @if (room.backgroundMusicUrl) {
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="music-badge" title="Có nhạc nền">
-                    <circle cx="6" cy="18" r="3"/>
-                    <path d="M9 18V5l8-3v13"/>
-                    <circle cx="17" cy="15" r="3"/>
-                  </svg>
-                }
-                <span class="room-code-badge">{{ room.roomCode }}</span>
-              </div>
-              <div class="room-meta">
-                <span>{{ room.owner?.displayName || room.owner?.username }}</span>
-                <span>{{ room.pricePerSheet | number }}đ/tờ</span>
-                <span>{{ room.players?.length || 0 }} người</span>
-              </div>
-              <div class="room-tags">
-                <span class="tag">
-                  @if (room.callMode === 'auto') {
-                    <ng-icon name="iconoirTimer" class="tag-icon"></ng-icon> Tự động {{ room.autoCallInterval }}s
-                  } @else {
-                    <ng-icon name="iconoirHandCard" class="tag-icon"></ng-icon> Thủ công
-                  }
-                </span>
-                <span class="tag"><ng-icon name="iconoirMicrophone" class="tag-icon"></ng-icon> {{ getVoiceLabel(room.callVoice) }}</span>
-                <span class="tag"><ng-icon name="iconoirTrophy" class="tag-icon"></ng-icon> {{ getWinRules(room) }}</span>
-                @if (room.allowHandsFree) {
-                  <span class="tag tag-hf"><ng-icon name="iconoirFlashOff" class="tag-icon"></ng-icon> Rảnh tay</span>
-                }
-              </div>
-            </div>
-          } @empty {
-            <p class="no-rooms">Chưa có phòng nào. Hãy tạo phòng mới!</p>
-          }
-        </div>
+              @if (createError()) {
+                <p class="field-hint center" role="alert">{{ createError() }}</p>
+              } @else if (!roomName.trim()) {
+                <p class="field-hint center">Nhập tên phòng để mở phòng</p>
+              } @else if (roomPassword && roomPassword.length < 4) {
+                <p class="field-hint center">Mật khẩu phải có ít nhất 4 ký tự</p>
+              }
 
-        <div class="online-indicator">
-          <span class="online-dot"></span>
-          <span class="online-count">{{ onlineCount() }} online</span>
+              <button type="submit" class="t-btn submit" [disabled]="creating() || !roomName.trim() || (roomPassword && roomPassword.length > 0 && roomPassword.length < 4)">
+                {{ creating() ? 'Đang mở phòng...' : 'Mở phòng' }}
+              </button>
+              <button type="button" class="cancel-btn" (click)="showCreate = false">Hủy</button>
+            </form>
+          </div>
         </div>
-      </div>
+      }
 
       @if (showProfile) {
         <app-profile [isNewUser]="isNewUser" (closed)="onProfileClosed()"></app-profile>
       }
-
-
-
     </div>
   `,
   styles: [`
-    .lobby-container { min-height: 100vh; background: #F0F2F5; }
+    :host { display: block; }
+    .lobby { min-height: 100vh; min-height: 100dvh; background: var(--paper); color: var(--ink); }
+    .wide-only { display: none !important; }
+
     .lobby-header {
-      background: #1877F2;
-      color: white; padding: 16px 24px;
-      display: flex; justify-content: space-between; align-items: center;
-      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas: 'brand user' 'join join';
+      gap: 12px;
+      align-items: center;
+      padding: 14px 16px 18px;
+      background: var(--red);
+      color: var(--card);
     }
-    .lobby-header h1 { margin: 0; font-size: 24px; }
-    .user-info { display: flex; gap: 12px; align-items: center; }
-    .online-indicator {
+    .brand { grid-area: brand; display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .flower { width: 36px; height: 36px; flex-shrink: 0; }
+    .brand h1 { font-size: 28px; white-space: nowrap; }
+
+    .join-form { grid-area: join; display: flex; gap: 8px; min-width: 0; }
+    .join-form input {
+      flex: 1; min-width: 0; min-height: 52px;
+      border: none; border-radius: var(--radius-input);
+      background: var(--card); color: var(--ink);
+      font-size: 18px; text-align: center; text-transform: uppercase; letter-spacing: 3px;
+    }
+    .join-form input::placeholder { text-transform: none; letter-spacing: 0; }
+    .join-form button {
+      min-width: 88px; min-height: 52px; border-radius: var(--radius-input);
+      background: var(--gold); color: var(--ink); font-weight: 700;
+    }
+
+    .user-menu { grid-area: user; position: relative; }
+    .user-btn { display: flex; align-items: center; gap: 8px; min-width: 44px; min-height: 44px; border-radius: 22px; color: var(--card); }
+    .user-avatar {
+      width: 44px; height: 44px; flex-shrink: 0; border-radius: 50%; object-fit: cover;
       display: flex; align-items: center; justify-content: center;
-      gap: 6px; padding-bottom: 12px; position: absolute; left: 24px;
+      background: var(--gold); color: var(--ink); font-weight: 700;
     }
-    .online-dot {
-      width: 8px; height: 8px; background: #31A24C; border-radius: 50%;
-      animation: pulse 2s infinite;
+    .display-name { display: none; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+    .dropdown-backdrop { position: fixed; inset: 0; z-index: 99; }
+    .dropdown-menu {
+      position: absolute; top: calc(100% + 8px); right: 0; z-index: 100;
+      min-width: 170px; overflow: hidden;
+      background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-input);
+      box-shadow: 0 8px 24px rgba(42, 26, 18, 0.2);
     }
+    .dropdown-menu button { width: 100%; min-height: 48px; padding: 0 16px; text-align: left; color: var(--ink); font-size: 15px; }
+    .dropdown-menu button:hover { background: var(--paper); }
+
+    .content { padding: 14px 13px calc(100px + env(safe-area-inset-bottom, 0px)); }
+    .rooms-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+    .rooms-head h2 { font-size: 18px; }
+    .online { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+    .online-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); animation: pulse 2s infinite; }
     @keyframes pulse {
       0%, 100% { opacity: 1; transform: scale(1); }
       50% { opacity: 0.6; transform: scale(0.9); }
     }
-    .online-count { font-size: 13px; font-weight: 500; color: #65676B; }
-    .username-link { color: white; text-decoration: none; font-weight: 600; cursor: pointer; padding: 4px 8px; border-radius: 6px; transition: background 0.2s; display: flex; align-items: center; gap: 8px; }
-    .username-link:hover { background: rgba(255,255,255,0.2); }
-    .avatar-wrapper { position: relative; display: inline-block; flex-shrink: 0; }
-    .avatar { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; display: block; border: 2px solid rgba(255,255,255,0.4); box-sizing: border-box; }
-    .avatar-placeholder { background: rgba(255,255,255,0.25); color: white; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
-    .status-dot { position: absolute; bottom: 0; right: 0; width: 10px; height: 10px; background: #31A24C; border: 2px solid #1877F2; border-radius: 50%; }
-    .user-info > button { background: rgba(255,255,255,0.2); border: none; color: white; padding: 6px 12px; border-radius: 6px; cursor: pointer; transition: background 0.2s; }
-    .user-info > button:hover { background: rgba(255,255,255,0.3); }
 
-    /* Mobile dropdown - hidden on desktop */
-    .mobile-menu { display: none; position: relative; }
-    .mobile-user-btn { background: none; border: none; padding: 4px 8px; cursor: pointer; border-radius: 6px; transition: background 0.2s; display: flex; align-items: center; gap: 8px; color: white; }
-    .mobile-user-btn:hover { background: rgba(255,255,255,0.2); }
-    .mobile-display-name { font-size: 14px; font-weight: 600; max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .dropdown-arrow { font-size: 12px; opacity: 0.8; display: flex; }
-    .dropdown-backdrop { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 99; }
-    .dropdown-menu {
-      position: absolute; top: calc(100% + 8px); right: 0; z-index: 100;
-      background: white; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-      min-width: 160px; overflow: hidden;
+    .room-list { display: flex; flex-direction: column; gap: 10px; }
+    .room-card { display: flex; align-items: center; gap: 12px; padding: 14px; cursor: pointer; }
+    .room-card:hover, .room-card:focus-visible { border-color: var(--red); }
+    .players {
+      display: flex; align-items: center; justify-content: center;
+      width: 52px; height: 52px; flex-shrink: 0; border-radius: 50%;
+      background: var(--red); color: var(--gold); font-size: 24px;
     }
-    .dropdown-menu button {
-      width: 100%; padding: 10px 16px; border: none; background: none;
-      text-align: left; cursor: pointer; font-size: 14px; color: #1C1E21; transition: background 0.15s;
+    .room-info { flex: 1; min-width: 0; }
+    .room-name { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 16px; }
+    .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .badge-icon { flex-shrink: 0; font-size: 15px; }
+    .music-badge { width: 15px; height: 15px; flex-shrink: 0; }
+    .room-line { font-size: 13px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+    .tag-hf { display: inline-block; padding: 0 7px; border-radius: 8px; background: var(--green); color: var(--card); font-size: 11px; }
+    .enter {
+      align-items: center; justify-content: center; flex-shrink: 0;
+      min-width: 72px; height: 44px; border-radius: 22px;
+      background: var(--red); color: var(--gold); font-weight: 700;
     }
-    .dropdown-menu button:hover { background: #F0F2F5; }
-    .lobby-content { max-width: 800px; margin: 0 auto; padding: 24px; position: relative; }
-    .join-section, .create-section, .rooms-section {
-      background: white; border-radius: 8px; padding: 20px; margin-bottom: 20px;
-      box-shadow: 0 1px 2px rgba(0,0,0,0.1);
+
+    .empty {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+      min-height: 55dvh; text-align: center;
     }
-    h3 { margin-top: 0; color: #1C1E21; padding: 8px 0;}
-    .join-form { display: flex; gap: 8px; }
-    .join-form input { flex: 1; padding: 10px; border: 1px solid #DDDFE2; border-radius: 6px; text-transform: uppercase; font-size: 18px; letter-spacing: 4px; text-align: center; }
-    .join-form input:focus { outline: none; border-color: #1877F2; box-shadow: 0 0 0 2px rgba(24,119,242,0.2); }
-    .join-form button { padding: 10px 20px; background: #1877F2; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; transition: background 0.2s; }
-    .join-form button:hover { background: #166FE5; }
-    .form-group { margin-bottom: 12px; }
-    .form-group label { display: block; margin-bottom: 4px; color: #606770; font-size: 14px; }
-    .form-group input, .form-group select { width: 100%; padding: 8px; border: 1px solid #DDDFE2; border-radius: 6px; box-sizing: border-box; font-size: 16px; }
-    .form-group input:focus, .form-group select:focus { outline: none; border-color: #1877F2; box-shadow: 0 0 0 2px rgba(24,119,242,0.2); }
-    .field-hint { display: block; font-size: 12px; margin-top: 4px; }
-    .field-hint.error { color: #FA383E; }
-    .form-row { display: flex; gap: 12px; }
-    .form-row .form-group { flex: 1; }
-    button[type="submit"] { width: 100%; padding: 10px; background: #1877F2; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 16px; font-weight: 600; transition: background 0.2s; }
-    button[type="submit"]:hover { background: #166FE5; }
-    .room-card { padding: 12px 14px; border: 1px solid #DDDFE2; border-radius: 10px; margin-bottom: 10px; cursor: pointer; transition: all 0.2s; }
-    .room-card:hover { border-color: #1877F2; background: #F0F7FF; }
-    .room-card-top { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-    .room-name { font-weight: 600; font-size: 16px; color: #1C1E21; }
-    .room-code-badge { background: #1877F2; color: white; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 4px; letter-spacing: 0.5px; }
-    .lock-badge { font-size: 14px; color: #65676B; }
-    .music-badge { width: 16px; height: 16px; stroke: #1877F2; flex-shrink: 0; }
-    .room-meta { display: flex; gap: 12px; color: #65676B; font-size: 13px; flex-wrap: wrap; margin-bottom: 8px; }
-    .room-tags { display: flex; gap: 6px; flex-wrap: wrap; }
-    .tag { background: #F0F2F5; color: #4B4F56; font-size: 12px; padding: 2px 8px; border-radius: 4px; white-space: nowrap; }
-    .tag-hf { background: #E8F5E9; color: #2E7D32; }
-    .no-rooms { color: #65676B; text-align: center; }
-    .win-rules { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
-    .checkbox-label { display: flex !important; align-items: center; gap: 6px; color: #606770; font-size: 14px; cursor: pointer; }
-    .checkbox-label.disabled { opacity: 0.5; cursor: not-allowed; text-decoration: line-through; }
-    .checkbox-label input[type="checkbox"] { width: 18px; height: 18px; }
-    .interval-options { display: flex; gap: 8px; margin-top: 4px; }
-    .interval-btn {
-      flex: 1; padding: 8px 0; border: 2px solid #DDDFE2; border-radius: 8px;
-      background: white; color: #1C1E21; font-size: 15px; font-weight: 600;
-      cursor: pointer; transition: all 0.2s;
+    .empty img { width: 160px; height: 160px; }
+    .empty h2 { font-size: 24px; }
+    .empty p { font-size: 14px; color: var(--muted); }
+
+    .bottom-bar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+      padding: 12px 13px calc(14px + env(safe-area-inset-bottom, 0px));
+      background: var(--paper);
     }
-    .interval-btn:hover { border-color: #1877F2; color: #1877F2; }
-    .interval-btn.active { background: #1877F2; color: white; border-color: #1877F2; }
+    .bottom-bar .t-btn { width: 100%; min-height: 56px; font-size: 19px; }
+
+    .dialog-title { color: var(--red); font-size: 22px; text-align: center; }
+    .create-form, .call-options { display: flex; flex-direction: column; gap: 10px; }
+    .form-group label, .form-group .label { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
+    .form-group input {
+      width: 100%; min-height: 44px; padding: 10px 12px;
+      border: 1px solid var(--line); border-radius: var(--radius-input);
+      background: var(--card); color: var(--ink); font-size: 16px;
+    }
+    .form-group .price-input { margin-top: 8px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      flex: 1 1 0; min-width: max-content; min-height: 44px; padding: 0 10px;
+      border-radius: 22px; background: var(--paper); color: var(--ink); font-size: 14px; font-weight: 700;
+    }
+    .chip.active { background: var(--red); color: var(--gold); }
+    .field-hint { display: block; margin-top: 4px; font-size: 12px; color: var(--red); }
+    .field-hint.center { text-align: center; }
     .expand-btn {
-      width: 100%; padding: 10px; margin: 12px 0;
-      background: transparent; border: 1px dashed #DDDFE2; border-radius: 6px;
-      color: #65676B; font-size: 14px; cursor: pointer; transition: all 0.2s;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      min-height: 44px; color: var(--red); font-size: 14px; font-weight: 700;
     }
-    .expand-btn:hover { background: #F0F2F5; border-color: #1877F2; color: #1877F2; }
-    .advanced-options {
-      padding: 16px; margin-bottom: 12px;
-      background: #F7F8FA; border-radius: 8px; border: 1px solid #E4E6EB;
+    .submit { width: 100%; min-height: 52px; font-size: 18px; flex-shrink: 0; }
+    .cancel-btn { min-height: 44px; color: var(--muted); font-size: 14px; }
+
+    @media (min-width: 768px) {
+      .phone-only { display: none !important; }
+      .wide-only { display: inline-flex !important; }
+      .lobby-header {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 250px) auto;
+        grid-template-areas: 'brand join user';
+        padding: 3px 14px;
+      }
+      .brand h1 { font-size: 20px; }
+      .flower { width: 26px; height: 26px; }
+      .join-form input, .join-form button { min-height: 44px; }
+      .join-form input { font-size: 16px; }
+      .join-form button { min-width: 60px; }
+      .display-name { display: block; }
+      .content { max-width: 720px; margin: 0 auto; padding: 24px; }
+      .rooms-head h2 { font-size: 22px; }
+      .open-btn { min-height: 44px; font-family: var(--font-body); font-weight: 700; font-size: 14px; }
+      .players { width: 44px; height: 44px; background: var(--paper); color: var(--red); font-size: 20px; }
+      .empty { min-height: 65dvh; }
+      .empty img { width: 180px; height: 180px; }
+      .decor { position: fixed; right: 20px; bottom: 16px; width: 130px; pointer-events: none; }
+      .call-options { display: none; }
+      .call-options.open { display: flex; }
+      .expand-btn { color: var(--muted); }
     }
-    .advanced-options .form-group:last-child { margin-bottom: 0; }
-    .tag-icon { font-size: 12px;  margin-right: 2px; }
-    .rule-icon { font-size: 14px;  }
-    .expand-icon { font-size: 12px;  margin-right: 4px; }
-    .tag { display: inline-flex; align-items: center; gap: 3px; }
-    @media (max-width: 768px) {
-      .join-form { flex-direction: column; }
-      .join-form button { width: 100%; }
-      .desktop-only { display: none !important; }
-      .mobile-menu { display: block; }
-      .lobby-header h1 { font-size: 18px; }
-      .lobby-content { padding: 16px; }
-      .online-count { font-size: 12px; }
-      .music-toggle { bottom: 16px; right: 16px; width: 40px; height: 40px; }
-      .online-indicator { left: 16px; }
+    /* Keep the decoration clear of the room list */
+    @media (min-width: 768px) and (max-width: 1023px) {
+      .decor { display: none !important; }
     }
   `],
 })
@@ -415,15 +463,21 @@ export class LobbyComponent implements OnInit, OnDestroy {
   user = this.authService.user;
   rooms = signal<Room[]>([]);
   onlineCount = signal<number>(0);
+  roomsLoaded = signal(false);
+  creating = signal(false);
+  createError = signal<string | null>(null);
   joinCode = '';
   roomName = '';
   callMode = 'auto';
-  callVoice = 'default';
+  callVoice = 'female';
   voicePacks = VOICE_PACKS;
   autoCallInterval = 5;
   intervalOptions = [3, 5, 7, 10];
+  priceOptions = [2000, 5000, 10000];
+  petals = [0, 72, 144, 216, 288];
   pricePerSheet = 5000;
-  priceDisplay = '5,000';
+  priceDisplay = '5.000';
+  customPrice = false;
   winHorizontal = true;
   winVertical = false;
   winDiagonal = false;
@@ -432,6 +486,7 @@ export class LobbyComponent implements OnInit, OnDestroy {
   backgroundMusicUrl = '';
   showAdvanced = false;
   showProfile = false;
+  showCreate = false;
   showUserMenu = false;
   isNewUser = false;
 
@@ -465,6 +520,12 @@ export class LobbyComponent implements OnInit, OnDestroy {
     // Request current online count
     this.socketService.emit('users:get-online-count', {});
 
+    // Rooms opened or closed while we were offline sent no events: fetch the list again
+    this.socketService.onReconnected$.pipe(takeUntil(this.destroy$)).subscribe(() => {
+      this.loadRooms();
+      this.socketService.emit('users:get-online-count', {});
+    });
+
     // Listen for room creation
     this.socketService
       .on<Room>('room:created')
@@ -484,11 +545,18 @@ export class LobbyComponent implements OnInit, OnDestroy {
 
   loadRooms() {
     this.http.get<Room[]>(`${environment.apiUrl}/rooms`).subscribe({
-      next: (rooms) => this.rooms.set(rooms),
+      next: (rooms) => {
+        this.rooms.set(rooms);
+        this.roomsLoaded.set(true);
+      },
+      error: () => this.roomsLoaded.set(true),
     });
   }
 
   createRoom() {
+    if (this.creating() || !this.roomName.trim()) return; // Enter or a double tap
+    this.creating.set(true);
+    this.createError.set(null);
     this.http
       .post<Room>(`${environment.apiUrl}/rooms`, {
         name: this.roomName,
@@ -506,6 +574,13 @@ export class LobbyComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (room) => {
           this.router.navigate(['/room', room.roomCode]);
+        },
+        error: (err) => {
+          const message = err.error?.message;
+          this.createError.set(
+            (Array.isArray(message) ? message.join(', ') : message) || 'Không mở được phòng, thử lại nhé.',
+          );
+          this.creating.set(false);
         },
       });
   }
@@ -526,7 +601,17 @@ export class LobbyComponent implements OnInit, OnDestroy {
 
   formatPrice() {
     if (this.pricePerSheet < 1000) this.pricePerSheet = 1000;
-    this.priceDisplay = this.pricePerSheet.toLocaleString('en-US');
+    this.priceDisplay = this.pricePerSheet.toLocaleString('vi-VN');
+  }
+
+  selectPrice(price: number) {
+    this.customPrice = false;
+    this.pricePerSheet = price;
+    this.priceDisplay = price.toLocaleString('vi-VN');
+  }
+
+  formatMoney(value: number): string {
+    return `${Number(value).toLocaleString('vi-VN')}đ`;
   }
 
   getVoiceLabel(voiceId: string): string {

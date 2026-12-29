@@ -1,28 +1,21 @@
-import { Component, OnInit, OnDestroy, signal, computed, inject, HostListener, afterNextRender } from '@angular/core';
+import { Component, OnInit, OnDestroy, signal, computed, effect, inject, HostListener, ViewChild, afterNextRender } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
-import { Subject, takeUntil, filter, take } from 'rxjs';
+import { Subject, takeUntil, distinctUntilChanged } from 'rxjs';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   iconoirSoundHigh,
   iconoirSoundOff,
-  iconoirLock,
   iconoirAppleImac2021,
   iconoirEditPencil,
   iconoirGroup,
-  iconoirWarningTriangle,
-  iconoirDiceFive,
   iconoirGoogleHome,
   iconoirEye,
-  iconoirCheck,
   iconoirSettings,
-  iconoirBell,
   iconoirPause,
-  iconoirFlash,
-  iconoirStatsUpSquare,
-  iconoirLogOut,
+  iconoirChatBubble,
   iconoirExpand,
   iconoirCollapse,
 } from '@ng-icons/iconoir';
@@ -32,7 +25,7 @@ import { AudioService } from '../../core/services/audio.service';
 import { YoutubePlayerService } from '../../core/services/youtube-player.service';
 import { ChatService } from '../../core/services/chat.service';
 import { ReportService } from '../../core/services/report.service';
-import { checkAllWins, TicketData as SharedTicketData } from '@loto/shared';
+import { checkAllWins, getWaitingNumbers, TicketData as SharedTicketData } from '@loto/shared';
 import { environment } from '../../../environments/environment';
 
 import { KinhClaimOverlayItem, KinhVerifyClaimItem, ChallengeParticipant, ChallengeResultPayload } from '@loto/shared';
@@ -48,6 +41,10 @@ import { PlayerProfilePopupComponent } from './components/player-profile-popup/p
 import { KinhClaimOverlayComponent } from './components/kinh-claim-overlay/kinh-claim-overlay.component';
 import { ChallengeOverlayComponent } from './components/challenge-overlay/challenge-overlay.component';
 import { ReportDialogComponent } from './components/report-dialog/report-dialog.component';
+
+import { avatarColor, initials } from './components/player-list/avatar.util';
+import { CallerStageComponent } from './components/caller-stage/caller-stage.component';
+import { PlayAssistComponent } from './components/play-assist/play-assist.component';
 
 interface RoomData {
   id: number;
@@ -108,37 +105,32 @@ interface SheetInfo {
     KinhClaimOverlayComponent,
     ChallengeOverlayComponent,
     ReportDialogComponent,
+    CallerStageComponent,
+    PlayAssistComponent,
   ],
   viewProviders: [
     provideIcons({
       iconoirSoundHigh,
       iconoirSoundOff,
-      iconoirLock,
       iconoirAppleImac2021,
       iconoirEditPencil,
       iconoirGroup,
-      iconoirWarningTriangle,
-      iconoirDiceFive,
       iconoirGoogleHome,
       iconoirEye,
-      iconoirCheck,
       iconoirSettings,
-      iconoirBell,
       iconoirPause,
-      iconoirFlash,
-      iconoirStatsUpSquare,
-      iconoirLogOut,
+      iconoirChatBubble,
       iconoirExpand,
       iconoirCollapse,
     }),
   ],
   template: `
-    <div class="room-container">
+    <div class="room-container" [class.has-bar]="!!room()">
       <!-- Password Dialog -->
       @if (showPasswordDialog()) {
-        <div class="password-dialog-backdrop">
-          <div class="password-dialog">
-            <h3><ng-icon name="iconoirLock" class="dialog-icon"></ng-icon> Phòng Yêu Cầu Mật Khẩu</h3>
+        <div class="t-overlay">
+          <div class="t-dialog dlg" role="dialog" aria-modal="true">
+            <h3 class="t-title">Phòng Yêu Cầu Mật Khẩu</h3>
             <p>Nhập mật khẩu để vào phòng</p>
             <input
               type="password"
@@ -151,10 +143,8 @@ interface SheetInfo {
             @if (passwordError()) {
               <p class="password-error">{{ passwordError() }}</p>
             }
-            <div class="password-dialog-actions">
-              <button class="btn-cancel" (click)="cancelPasswordDialog()">Hủy</button>
-              <button class="btn-submit" (click)="submitPassword()" [disabled]="!roomPassword">Vào Phòng</button>
-            </div>
+            <button class="t-btn" (click)="submitPassword()" [disabled]="!roomPassword">Vào Phòng</button>
+            <button class="t-btn ghost" (click)="cancelPasswordDialog()">Hủy</button>
           </div>
         </div>
       }
@@ -163,89 +153,222 @@ interface SheetInfo {
         <div class="loading">
           <div class="spinner"></div>
           <p>Đang kết nối phòng...</p>
+          <button type="button" class="t-btn ghost back-lobby" (click)="goLobby()">Về sảnh</button>
         </div>
       } @else if (room()) {
         <!-- Audio Suspended Banner -->
         @if (audioSuspended() && soundEnabled()) {
-          <div class="audio-suspended-banner" (click)="resumeAudio()">
-            <ng-icon name="iconoirSoundOff" class="banner-icon"></ng-icon>
-            <span>Âm thanh bị tạm dừng. Chạm để bật lại.</span>
-          </div>
+          <button type="button" class="audio-suspended-banner" (click)="resumeAudio()">
+            <ng-icon name="iconoirSoundOff"></ng-icon>
+            <span>Chạm để bật tiếng</span>
+          </button>
         }
 
         <!-- Sticky Top Area -->
         <div class="sticky-top">
-          <!-- Header -->
-          <header class="room-header" [class.playing-mode]="gameStatus() !== 'preparing' && gameStatus() !== 'finished'">
-            <div class="room-title">
-              <h2>{{ room()?.name }}</h2>
-              <span class="room-code" (click)="copyRoomCode()" title="Bấm để sao chép">
-                {{ room()?.roomCode }}
-                @if (copiedRoomCode()) {
-                  <span class="copied-tooltip">Copied!</span>
+          <header class="room-header" [class.playing]="showCallerStage()" [class.preparing]="gameStatus() === 'preparing'">
+            @if (!isGameInProgress()) {
+              <button class="hbtn back" (click)="showLeaveConfirm()" title="Rời phòng" aria-label="Rời phòng">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+              </button>
+            }
+            <h2 class="t-title">{{ room()?.name }}</h2>
+            <button type="button" class="room-code t-num" (click)="copyRoomCode()" title="Bấm để sao chép">
+              {{ room()?.roomCode }}
+              @if (copiedRoomCode()) {
+                <span class="copied-tooltip">Đã chép</span>
+              }
+            </button>
+            <span class="spacer"></span>
+            @if (showCallerStage()) {
+              <span class="pill t-num count">
+                {{ calledNumbers().length }}/90
+                @if (totalKinhPrize() > 0) {
+                  <small>{{ totalKinhPrize() | number:'1.0-0' }}đ</small>
                 }
               </span>
-              <span class="price-badge">{{ room()?.pricePerSheet | number:'1.0-0' }}đ/tờ</span>
               @if (totalKinhPrize() > 0) {
-                <span class="kinh-prize-badge">🏆 {{ totalKinhPrize() | number:'1.0-0' }}đ</span>
+                <span class="pill t-num prize">THƯỞNG {{ totalKinhPrize() | number:'1.0-0' }}đ</span>
               }
-            </div>
-            <div class="room-actions">
-              @if (room()?.allowHandsFree && myTickets().length > 0 && gameStatus() !== 'preparing' && gameStatus() !== 'finished') {
-                <button class="hands-free-toggle" [class.active]="handsFreeMode()" (click)="toggleHandsFree()">
-                  @if (handsFreeMode()) {
-                    <ng-icon name="iconoirAppleImac2021" class="toggle-icon"></ng-icon> Rảnh Tay
-                  } @else {
-                    <ng-icon name="iconoirEditPencil" class="toggle-icon"></ng-icon> Thủ Công
+            } @else {
+              <span class="price">
+                @if (isOwner()) { <b>Chủ phòng</b> · }
+                {{ room()?.pricePerSheet | number:'1.0-0' }}đ / tờ
+              </span>
+              @if (totalKinhPrize() > 0) {
+                <span class="pill t-num prize">THƯỞNG {{ totalKinhPrize() | number:'1.0-0' }}đ</span>
+              }
+            }
+            @if (room()?.allowHandsFree && myTickets().length > 0 && showCallerStage()) {
+              <button class="hbtn hands" [class.on]="handsFreeMode()" [attr.aria-pressed]="handsFreeMode()" (click)="toggleHandsFree()" [title]="handsFreeMode() ? 'Rảnh tay' : 'Thủ công'">
+                <ng-icon [name]="handsFreeMode() ? 'iconoirAppleImac2021' : 'iconoirEditPencil'"></ng-icon>
+                <span class="btn-text">{{ handsFreeMode() ? 'Rảnh Tay' : 'Thủ Công' }}</span>
+              </button>
+            }
+            @if (room()?.backgroundMusicUrl && youtubePlayerService.isLoaded() && gameStatus() === 'preparing') {
+              <button class="hbtn" (click)="toggleBgMusic()" title="Nhạc nền" aria-label="Nhạc nền">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="6" cy="18" r="3"/>
+                  <path d="M9 18V5l8-3v13"/>
+                  <circle cx="17" cy="15" r="3"/>
+                  @if (bgMusicMuted()) {
+                    <line x1="2" y1="2" x2="22" y2="22" stroke-width="2.5"/>
                   }
-                </button>
-              }
-              @if (room()?.backgroundMusicUrl && youtubePlayerService.isLoaded() && gameStatus() === 'preparing') {
-                <button class="music-toggle" [class.muted]="bgMusicMuted()" (click)="toggleBgMusic()" title="Nhạc nền">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="music-icon">
-                    <circle cx="6" cy="18" r="3"/>
-                    <path d="M9 18V5l8-3v13"/>
-                    <circle cx="17" cy="15" r="3"/>
-                    @if (bgMusicMuted()) {
-                      <line x1="2" y1="2" x2="22" y2="22" stroke-width="2.5"/>
-                    } @else {
-                      <path d="M21 9c1 1 1 3 0 4" opacity="0.6"/>
-                      <path d="M23 7c2 2 2 6 0 8" opacity="0.4"/>
-                    }
-                  </svg>
-                </button>
-              }
-              @if (gameStatus() !== 'preparing' && gameStatus() !== 'finished') {
-                <button class="sound-toggle" (click)="toggleSound()" title="Âm thanh game">
-                  <ng-icon [name]="soundEnabled() ? 'iconoirSoundHigh' : 'iconoirSoundOff'"></ng-icon>
-                </button>
-              }
-              <button class="report-btn" (click)="openReportDialog()" title="Báo cáo thống kê">
-                <ng-icon name="iconoirStatsUpSquare"></ng-icon>
-                <span class="btn-text">Thống kê</span>
+                </svg>
               </button>
-              <button class="leave-btn" (click)="showLeaveConfirm()" [disabled]="isGameInProgress()" title="Rời phòng">
-                <ng-icon name="iconoirLogOut"></ng-icon>
-                <span class="btn-text">Rời Phòng</span>
+            }
+            @if (gameStatus() !== 'preparing' && gameStatus() !== 'finished') {
+              <button class="hbtn" (click)="toggleSound()" title="Âm thanh game" aria-label="Âm thanh game">
+                <ng-icon [name]="soundEnabled() ? 'iconoirSoundHigh' : 'iconoirSoundOff'"></ng-icon>
               </button>
-            </div>
+            }
+            <button class="hbtn book" (click)="openReportDialog()" title="Báo cáo thống kê">Sổ</button>
           </header>
 
-          <!-- Called Numbers -->
-          @if (sessionId()) {
+          <!-- Full call history: after a game, and while the owner checks a claim -->
+          @if (showHistoryStrip()) {
             <app-called-numbers-header
               [calledNumbers]="calledNumbers()"
               [lastCalled]="lastCalledNumber()"
-              [highlightNumber]="highlightCalledNumber()">
+              [highlightNumber]="highlightCalledNumber()"
+              [showBall]="!showCallerStage()">
             </app-called-numbers-header>
           }
         </div>
 
         <!-- Main Body -->
-        <div class="room-body">
+        <div class="room-body"
+             [class.has-side]="showCallerStage() || gameStatus() === 'preparing'"
+             [class.full-stage]="showCallerStage() && myTickets().length === 0">
+          @if (showCallerStage()) {
+            <div class="people-strip">
+              @for (p of playerChips(); track p.userId) {
+                <button type="button" class="chip" [class.idle]="!p.waiting" [class.offline]="!p.isOnline" (click)="showWaitingList.set(true)">
+                  <span class="ava" [style.background]="avatarColor(p.userId)">
+                    @if (p.avatarUrl) { <img [src]="p.avatarUrl" alt="" /> } @else { {{ initials(p.displayName) }} }
+                    @if (p.waiting) { <span class="badge t-num">×{{ p.waiting }}</span> }
+                  </span>
+                  <span class="chip-name">{{ p.me ? 'Bạn' : p.displayName }}</span>
+                </button>
+              }
+            </div>
+          }
+
+          @if (showCallerStage()) {
+            <div class="side-col stage-col" [class.pinned]="myTickets().length > 0 && !showHistoryStrip()">
+              <app-caller-stage
+                [calledNumbers]="calledNumbers()"
+                [lastCalled]="lastCalledNumber()"
+                [openByDefault]="myTickets().length === 0">
+                <!-- Host who also plays (phone / portrait tablet): call without opening "Quản lý" -->
+                @if (showHostCall()) {
+                  <div class="host-call">
+                    @if (autoCallEnabled()) {
+                      <span class="auto-state">Đang tự kêu {{ room()?.autoCallInterval ?? 5 }}s</span>
+                      <button type="button" class="host-call-stop" [disabled]="!synced()" (click)="onToggleAutoCall(false)">Tắt tự kêu</button>
+                    } @else {
+                      <button type="button" class="host-call-btn" [disabled]="!synced()" (click)="callNumber()">Kêu số</button>
+                    }
+                  </div>
+                }
+              </app-caller-stage>
+              @if (isOwner() && myTickets().length === 0) {
+                <div class="stage-controls">
+                  <app-game-controls
+                    [gameStatus]="gameStatus()"
+                    [callMode]="room()?.callMode ?? 'auto'"
+                    [autoCallEnabled]="autoCallEnabled()"
+                    [autoCallInterval]="room()?.autoCallInterval ?? 5"
+                    [kinhClaims]="verifyClaims()"
+                    (startGame)="startGame()"
+                    (callNumber)="callNumber()"
+                    (toggleAutoCall)="onToggleAutoCall($event)"
+                    (approveKinh)="approveKinh($event)"
+                    (rejectKinh)="rejectKinh($event)"
+                    (startChallenge)="startChallenge()"
+                    (resetGame)="resetGame()"
+                    (pauseGame)="pauseGame()"
+                    (resumeGame)="resumeGame()">
+                  </app-game-controls>
+                </div>
+              }
+            </div>
+          } @else if (gameStatus() === 'preparing') {
+            <div class="side-col lobby-col">
+              <div class="invite-card t-card">
+                <span class="label">Mã phòng</span>
+                <button type="button" class="invite-code t-num" (click)="copyRoomCode()">{{ room()?.roomCode }}</button>
+                <button type="button" class="t-btn gold" (click)="copyInviteLink()">Chép link mời</button>
+                <span class="invite-price">
+                  @if (isOwner()) { <b>Chủ phòng</b> · }
+                  {{ room()?.pricePerSheet | number:'1.0-0' }}đ / tờ
+                </span>
+              </div>
+              <div class="roster">
+                <h3>
+                  Trong phòng · {{ players().length }} người
+                  @if (totalKinhPrize() > 0) {
+                    · Thưởng {{ totalKinhPrize() | number:'1.0-0' }}đ
+                  }
+                </h3>
+                <div class="roster-list">
+                  @for (p of playersWithSheetCounts(); track p.userId) {
+                    <button type="button" class="roster-row t-card" [class.offline]="!p.isOnline" (click)="openPlayerProfile(p.userId)">
+                      <span class="ava" [style.background]="avatarColor(p.userId)">
+                        @if (p.avatarUrl) { <img [src]="p.avatarUrl" alt="" /> } @else { {{ initials(p.displayName) }} }
+                      </span>
+                      <span class="who">
+                        <strong>{{ p.displayName }}</strong>
+                        <small>{{ p.sheetCount ? p.sheetCount + ' tờ' : 'Đang chọn tờ' }}</small>
+                      </span>
+                      <span class="state" [class.ok]="p.isReady">
+                        {{ p.userId === room()?.ownerId ? 'Chủ phòng' : p.isReady ? 'Sẵn sàng' : 'Chưa' }}
+                      </span>
+                    </button>
+                  }
+                </div>
+              </div>
+            </div>
+          }
+
           <!-- Game Area -->
           <div class="game-area">
-            <!-- Sheet Selector -->
+            @if (gameStatus() === 'preparing') {
+              <div class="prep-guide t-card">
+                <strong class="t-title">{{ prepTitle() }}</strong>
+                <span>{{ prepHint() }}</span>
+                @if (sessionId() && freeSheetCount() > 0) {
+                  <button type="button" class="t-btn outline" (click)="quickPick()">
+                    {{ mySheets().length ? 'Lấy thêm 1 tờ' : 'Chọn tờ cho tôi' }}
+                  </button>
+                }
+              </div>
+            }
+
+            @if (gameStatus() === 'active' && !isPenalized() && myTickets().length > 0) {
+              <app-play-assist
+                [waiting]="waitingNumbers()"
+                [detail]="waitingDetail()"
+                [missed]="missedCount()"
+                [hint]="hintEnabled()"
+                (hintToggle)="toggleHint()">
+              </app-play-assist>
+            }
+
+            @if (isPenalized()) {
+              <div class="notice danger">
+                <img src="/stickers/tet/xui-qua.svg" alt="" />
+                <span>Bạn đã bị phạt vì hô Kinh sai. Bạn sẽ phải trả tiền khi có người thắng.</span>
+              </div>
+            }
+
+            @if (gameStatus() === 'paused' && !isOwner()) {
+              <div class="notice">
+                <ng-icon name="iconoirPause"></ng-icon>
+                <span>Game đang tạm dừng. Đợi chủ phòng tiếp tục...</span>
+              </div>
+            }
+
             @if (gameStatus() === 'preparing') {
               <app-sheet-selector
                 [sheets]="availableSheets()"
@@ -256,28 +379,24 @@ interface SheetInfo {
                 (sheetSelected)="purchaseSheet($event)"
                 (sheetReturned)="returnSheet($event)">
               </app-sheet-selector>
-
             }
 
             <!-- My Sheets (grouped tickets) -->
             @if (mySheets().length > 0) {
-              <div class="my-sheets">
-                <!-- <div class="sheets-header">
-                  <h3>Tờ Của Bạn</h3>
-                </div> -->
-                <div class="sheets-grid" [class.single-sheet]="mySheets().length === 1" [class.two-sheets]="mySheets().length === 2">
-                  @for (sheet of mySheets(); track sheet.id) {
-                    <app-sheet-display
-                      [sheet]="sheet"
-                      [ownerName]="ownerDisplayName()"
-                      [calledNumbers]="calledNumbers()"
-                      [markedCells]="markedCells()"
-                      [interactive]="gameStatus() === 'active'"
-                      [winHighlightCells]="winHighlightCells()"
-                      (cellClicked)="onCellClicked($event)">
-                    </app-sheet-display>
-                  }
-                </div>
+              <div class="sheets-grid" [class.single]="mySheets().length === 1">
+                @for (sheet of mySheets(); track sheet.id) {
+                  <app-sheet-display
+                    [sheet]="sheet"
+                    [ownerName]="ownerDisplayName()"
+                    [calledNumbers]="calledNumbers()"
+                    [markedCells]="markedCells()"
+                    [interactive]="gameStatus() === 'active'"
+                    [winHighlightCells]="winHighlightCells()"
+                    [showHints]="hintEnabled()"
+                    [waitingNumbers]="waitingNumbers()"
+                    (cellClicked)="onCellClicked($event)">
+                  </app-sheet-display>
+                }
               </div>
             }
 
@@ -291,68 +410,44 @@ interface SheetInfo {
                   [winHorizontal]="room()?.winHorizontal ?? true"
                   [winVertical]="room()?.winVertical ?? false"
                   [winDiagonal]="room()?.winDiagonal ?? false"
+                  [disabled]="!synced()"
                   (kinhClaimed)="onKinhClaimed($event)">
                 </app-kinh-button>
               </div>
             }
 
-            @if (isPenalized()) {
-              <div class="penalty-notice">
-                <ng-icon name="iconoirWarningTriangle" class="penalty-icon"></ng-icon> Bạn đã bị phạt vì hô Kinh sai. Bạn sẽ phải trả tiền khi có người thắng.
-              </div>
-            }
-
-            <!-- Owner Verify Tickets (when kinh is claimed) -->
+            <!-- Owner: reopen the ticket check after closing it -->
             @if (isOwner() && gameStatus() === 'paused_for_kinh' && verifyClaims().length > 0) {
-              @for (vc of verifyClaims(); track vc.userId) {
-                <div class="verify-ticket-section">
-                  <h3>Vé của {{ vc.displayName }} ({{ getWinTypeLabel(vc.winType) }}):</h3>
-                  <app-ticket-display
-                    [ticket]="vc.ticket"  
-                    [calledNumbers]="calledNumbers()"
-                    [markedCells]="buildVerifyMarkedCells(vc)"
-                    [interactive]="false"
-                    [winHighlightCells]="buildVerifyWinCells(vc)"
-                    (numberLookup)="onNumberLookup($event)">
-                  </app-ticket-display>
-                </div>
-              }
-            }
-
-            @if (gameStatus() === 'paused' && !isOwner()) {
-              <div class="pause-notice">
-                <ng-icon name="iconoirPause" class="pause-icon"></ng-icon> Game đang tạm dừng. Đợi chủ phòng tiếp tục...
-              </div>
+              <button type="button" class="t-btn verify-open-btn" (click)="showVerifyDialog.set(true)">Xem vé cần dò</button>
             }
 
             <!-- Idle / status states for non-owners -->
             @if (!isOwner()) {
               @if (!sessionId()) {
                 <div class="idle-state">
-                  <ng-icon name="iconoirDiceFive" class="idle-icon"></ng-icon>
-                  <h3 class="idle-title">Sẵn Sàng Chơi</h3>
-                  <p class="idle-text">Đợi chủ phòng bắt đầu ván mới...</p>
-                  <div class="idle-hint">Khi ván bắt đầu, bạn sẽ chọn tờ vé và tham gia ngay!</div>
+                  <img src="/stickers/tet/cung-hy.svg" alt="" />
+                  <h3 class="t-title">Sẵn Sàng Chơi</h3>
+                  <p>Đợi chủ phòng bắt đầu ván mới...</p>
+                  <small>Khi ván bắt đầu, bạn sẽ chọn tờ vé và tham gia ngay!</small>
                 </div>
               } @else if (gameStatus() === 'finished') {
                 @if (myTickets().length === 0) {
                   <div class="idle-state">
-                    <ng-icon name="iconoirGoogleHome" class="idle-icon"></ng-icon>
-                    <h3 class="idle-title">Ván Đã Kết Thúc</h3>
-                    <p class="idle-text">Đợi chủ phòng bắt đầu ván mới...</p>
-                    <div class="idle-hint">Vui lòng chờ trong giây lát, ván mới sẽ bắt đầu sớm thôi!</div>
+                    <img src="/stickers/tet/nam-moi.svg" alt="" />
+                    <h3 class="t-title">Ván Đã Kết Thúc</h3>
+                    <p>Đợi chủ phòng bắt đầu ván mới...</p>
+                    <small>Vui lòng chờ trong giây lát, ván mới sẽ bắt đầu sớm thôi!</small>
                   </div>
                 } @else {
-                  <div class="finished-banner">
-                    <ng-icon name="iconoirGoogleHome" class="finished-icon"></ng-icon> Ván đã kết thúc — Đợi chủ phòng bắt đầu ván mới...
+                  <div class="notice">
+                    <ng-icon name="iconoirGoogleHome"></ng-icon>
+                    <span>Ván đã kết thúc. Đợi chủ phòng bắt đầu ván mới...</span>
                   </div>
                 }
               } @else if (gameStatus() !== 'preparing' && myTickets().length === 0) {
-                <div class="idle-state">
-                  <ng-icon name="iconoirEye" class="idle-icon"></ng-icon>
-                  <h3 class="idle-title">Đang Theo Dõi</h3>
-                  <p class="idle-text">Ván đang diễn ra, bạn chưa có vé.</p>
-                  <div class="idle-hint">Hãy đợi ván tiếp theo để mua vé và tham gia nhé!</div>
+                <div class="notice">
+                  <ng-icon name="iconoirEye"></ng-icon>
+                  <span><b>Đang theo dõi.</b> Ván đang diễn ra, bạn chưa có vé. Hãy đợi ván tiếp theo nhé!</span>
                 </div>
               }
             }
@@ -360,7 +455,6 @@ interface SheetInfo {
 
           <!-- Desktop Sidebar (Controls + Ready + Player List) -->
           <div class="desktop-sidebar" [class.expanded]="sidebarExpanded()">
-            <!-- Owner Controls -->
             @if (isOwner()) {
               <div class="inline-controls">
                 <app-game-controls
@@ -382,28 +476,24 @@ interface SheetInfo {
               </div>
             }
 
-            <!-- Ready Button for non-owner players (desktop sidebar) -->
             @if (gameStatus() === 'preparing' && !isOwner() && myTickets().length > 0) {
-              <div class="sidebar-ready-section">
-                <button
-                  class="sidebar-ready-btn"
-                  [class.is-ready]="isCurrentUserReady()"
-                  (click)="toggleReady()">
-                  @if (isCurrentUserReady()) {
-                    <ng-icon name="iconoirCheck" class="ready-icon"></ng-icon>
-                    <span class="ready-text">ĐÃ SẴN SÀNG</span>
-                  } @else {
-                    <ng-icon name="iconoirFlash" class="ready-icon"></ng-icon>
-                    <span class="ready-text">SẴN SÀNG</span>
-                  }
-                </button>
-              </div>
+              <button class="t-btn ready-btn" [class.gold]="isCurrentUserReady()" (click)="toggleReady()">
+                {{ isCurrentUserReady() ? 'Đã sẵn sàng' : 'Sẵn sàng' }}
+              </button>
             }
 
-            <!-- Player List -->
-            <div class="desktop-player-list" [class.expanded]="sidebarExpanded()">
+            <div class="desktop-player-list">
+              @if (showCallerStage()) {
+                <div class="waiting-pills">
+                  @for (p of playerChips(); track p.userId) {
+                    <button type="button" (click)="showWaitingList.set(true)">
+                      {{ p.me ? 'Bạn' : p.displayName }}{{ p.waiting ? ' ×' + p.waiting : ' · ' + p.sheetCount + ' tờ' }}
+                    </button>
+                  }
+                </div>
+              }
               <button class="sidebar-expand-toggle" (click)="sidebarExpanded.set(!sidebarExpanded())" [title]="sidebarExpanded() ? 'Thu nhỏ' : 'Mở rộng'">
-                <ng-icon [name]="sidebarExpanded() ? 'iconoirCollapse' : 'iconoirExpand'" class="expand-icon"></ng-icon>
+                <ng-icon [name]="sidebarExpanded() ? 'iconoirCollapse' : 'iconoirExpand'"></ng-icon>
               </button>
               <app-player-list
                 [players]="playersWithSheetCounts()"
@@ -419,28 +509,29 @@ interface SheetInfo {
           </div>
         </div>
 
+        @if (!synced()) {
+          <div class="offline-banner" role="status">
+            <strong>Đang kết nối lại...</strong>
+            <span>Tạm khóa KINH và chat. Vé và số đã đánh vẫn được giữ.</span>
+          </div>
+        }
+
         <!-- Mobile Bottom Bar -->
         <div class="mobile-bottom-bar">
-          <button class="bar-btn" (click)="openSheet('players')">
-            <ng-icon name="iconoirGroup" class="bar-icon"></ng-icon>
-            <span class="bar-label">{{ players().length }}</span>
+          <button class="bar-btn" (click)="openPlayerTab('chat')">
+            <ng-icon name="iconoirChatBubble"></ng-icon>
+            <span>Chat</span>
             @if (chatService.hasUnread()) {
               <span class="unread-badge">{{ chatService.unreadCount() > 99 ? '99+' : chatService.unreadCount() }}</span>
             }
           </button>
           @if (gameStatus() === 'preparing' && !isOwner() && myTickets().length > 0) {
-            <button
-              class="bar-ready-btn"
-              [class.is-ready]="isCurrentUserReady()"
-              (click)="toggleReady()">
-              @if (isCurrentUserReady()) {
-                <ng-icon name="iconoirCheck" class="bar-ready-icon"></ng-icon>
-                <span class="bar-ready-text">ĐÃ SẴN SÀNG</span>
-              } @else {
-                <ng-icon name="iconoirFlash" class="bar-ready-icon"></ng-icon>
-                <span class="bar-ready-text">SẴN SÀNG</span>
-              }
+            <button class="t-btn bar-main" [class.gold]="isCurrentUserReady()" (click)="toggleReady()">
+              {{ isCurrentUserReady() ? 'Đã sẵn sàng' : 'Sẵn sàng' }}
             </button>
+          }
+          @if (gameStatus() === 'preparing' && isOwner()) {
+            <button class="t-btn bar-main" (click)="startGame()">Bắt đầu ván ({{ readyCount().ready }}/{{ readyCount().total }} sẵn sàng)</button>
           }
           @if (gameStatus() === 'active' && !isPenalized() && myTickets().length > 0) {
             <div class="bar-kinh">
@@ -451,23 +542,29 @@ interface SheetInfo {
                 [winHorizontal]="room()?.winHorizontal ?? true"
                 [winVertical]="room()?.winVertical ?? false"
                 [winDiagonal]="room()?.winDiagonal ?? false"
+                [disabled]="!synced()"
                 (kinhClaimed)="onKinhClaimed($event)">
               </app-kinh-button>
             </div>
           }
+          <button class="bar-btn" (click)="openPlayerTab('players')">
+            <ng-icon name="iconoirGroup"></ng-icon>
+            <span>{{ players().length }} người</span>
+          </button>
           @if (isOwner()) {
             <button class="bar-btn" (click)="openSheet('controls')">
-              <ng-icon name="iconoirSettings" class="bar-icon"></ng-icon>
-              <span class="bar-label">Quản lý</span>
+              <ng-icon name="iconoirSettings"></ng-icon>
+              <span>Quản lý</span>
             </button>
           }
         </div>
 
         <!-- Player Sheet (mobile) -->
         <div class="sheet-backdrop" [class.open]="showPlayerSheet()" (click)="closePlayerSheet()">
-          <div class="sheet-panel" (click)="$event.stopPropagation()">
+          <div class="sheet-panel tall" (click)="$event.stopPropagation()">
             <div class="sheet-handle"></div>
             <app-player-list
+              #sheetList
               [players]="playersWithSheetCounts()"
               [ownerId]="room()?.ownerId ?? null"
               [currentUserId]="currentUserId()"
@@ -505,32 +602,69 @@ interface SheetInfo {
             </div>
           </div>
         }
+
+        <!-- Who is waiting -->
+        @if (showWaitingList()) {
+          <div class="t-overlay" (click)="showWaitingList.set(false)">
+            <div class="t-dialog" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+              <h3 class="t-title center">Ai đang đợi?</h3>
+              @for (p of waitingList(); track p.userId) {
+                <div class="wait-row" [class.me]="p.me">
+                  <span class="ava" [style.background]="avatarColor(p.userId)">
+                    @if (p.avatarUrl) { <img [src]="p.avatarUrl" alt="" /> } @else { {{ initials(p.displayName) }} }
+                  </span>
+                  <span class="who">
+                    <strong>{{ p.me ? 'Bạn' : p.displayName }}</strong>
+                    <small>{{ p.waiting ? 'Đang đợi ' + p.waiting + ' số' : 'Chưa đợi' }}</small>
+                  </span>
+                  @if (p.waiting) { <span class="pill t-num">×{{ p.waiting }}</span> }
+                </div>
+              }
+              <p class="center muted">Số của người khác được giấu, chỉ thấy đợi mấy số</p>
+              <button class="t-btn ghost" (click)="showWaitingList.set(false)">Đóng</button>
+            </div>
+          </div>
+        }
       }
 
-      <!-- Near-Win Toasts -->
-      @if (nearWinToasts().length > 0) {
-        <div class="near-win-toast-stack">
-          @for (toast of nearWinToasts(); track toast.id) {
-            <div class="near-win-toast">
-              <div class="near-win-toast-content">
-                <span class="near-win-avatar">
-                  @if (toast.avatarUrl) {
-                    <img [src]="toast.avatarUrl" alt="" />
-                  } @else {
-                    <span class="near-win-avatar-letter">{{ toast.displayName?.charAt(0)?.toUpperCase() || '?' }}</span>
-                  }
-                </span>
-                <div class="near-win-text">
-                  <strong>{{ toast.displayName }}</strong>
-                  <span>Đang đợi KINH!</span>
-                </div>
-                <span class="near-win-count-sticker">
-                  <span class="sticker-x">x</span>{{ toast.nearWinCount }}
-                </span>
-              </div>
-            </div>
-          }
+      @if (toastMessage()) {
+        <div class="app-toast" role="alert">{{ toastMessage() }}</div>
+      }
+
+      @if (showResetDialog()) {
+        <div class="t-overlay" (click)="showResetDialog.set(false)">
+          <div class="t-dialog dlg" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+            <img src="/stickers/tet/tuc.svg" alt="" />
+            <h3 class="t-title">Hủy ván đang chơi?</h3>
+            <p>Mọi số đã kêu và tờ đã mua của ván này sẽ bị xóa.</p>
+            <button class="t-btn" (click)="showResetDialog.set(false)">Chơi tiếp</button>
+            <button class="t-btn ghost danger-text" (click)="confirmReset()">Hủy ván</button>
+          </div>
         </div>
+      }
+
+      <!-- Someone is waiting: loud, short, and never blocks taps -->
+      @if (nearWinToasts().at(-1); as toast) {
+        @for (id of [toast.id]; track id) {
+          <div class="wait-dim" aria-hidden="true">
+            <svg viewBox="-50 -50 100 100" preserveAspectRatio="xMidYMid slice">
+              <g>
+                @for (a of rayAngles; track a) {
+                  <path d="M0 0L-9 -100H9Z" [attr.transform]="'rotate(' + a + ')'"/>
+                }
+              </g>
+            </svg>
+          </div>
+          <div class="wait-alert" role="status" aria-live="assertive">
+            <span class="ava" [style.background]="avatarColor(toast.userId)">
+              @if (toast.avatarUrl) { <img [src]="toast.avatarUrl" alt="" /> } @else { {{ initials(toast.displayName) }} }
+            </span>
+            <strong class="t-title name">{{ toast.displayName }}</strong>
+            <strong class="t-title shout">ĐANG ĐỢI!</strong>
+            <span class="t-num times">×{{ toast.nearWinCount }}</span>
+            <span>Cả phòng nín thở...</span>
+          </div>
+        }
       }
 
       <!-- Kinh Claim Overlay (non-owner players) -->
@@ -551,19 +685,41 @@ interface SheetInfo {
         </app-challenge-overlay>
       }
 
-      <!-- Kinh Alert Popup (owner only) -->
-      @if (showKinhAlert()) {
-        <div class="kinh-alert-backdrop" (click)="dismissKinhAlert()">
-          <div class="kinh-alert-popup" (click)="$event.stopPropagation()">
-            <ng-icon name="iconoirBell" class="kinh-alert-icon"></ng-icon>
-            <h3 class="kinh-alert-title">Có người Hô KINH!</h3>
-            <div class="kinh-alert-names">
-              @for (name of kinhAlertClaimants(); track name) {
-                <span class="kinh-alert-name">{{ name }}</span>
+      <!-- Ticket check (owner only): claimed tickets with the verdict buttons always in view -->
+      @if (showVerifyDialog() && isOwner() && gameStatus() === 'paused_for_kinh' && verifyClaims().length > 0 && !challengeActive()) {
+        <div class="t-overlay">
+          <div class="t-dialog verify-dialog" role="dialog" aria-modal="true" aria-labelledby="verify-title">
+            <h3 id="verify-title" class="t-title">Có người Hô KINH!</h3>
+            <div class="verify-body">
+              @for (vc of verifyClaims(); track vc.userId) {
+                <div class="verify-ticket-section">
+                  <h4>{{ vc.displayName }} · {{ getWinTypeLabel(vc.winType) }}</h4>
+                  <p class="verdict" [class.bad]="!vc.preValidated">Hệ thống: {{ vc.preValidated ? 'vé đúng' : 'vé sai' }}</p>
+                  <app-ticket-display
+                    [ticket]="vc.ticket"
+                    [calledNumbers]="calledNumbers()"
+                    [markedCells]="buildVerifyMarkedCells(vc)"
+                    [interactive]="false"
+                    [winHighlightCells]="buildVerifyWinCells(vc)"
+                    (numberLookup)="onNumberLookup($event)">
+                  </app-ticket-display>
+                </div>
               }
+              <app-called-numbers-header
+                [calledNumbers]="calledNumbers()"
+                [lastCalled]="lastCalledNumber()"
+                [highlightNumber]="highlightCalledNumber()">
+              </app-called-numbers-header>
             </div>
-            <p class="kinh-alert-desc">Vui lòng kiểm tra và xác nhận bên dưới.</p>
-            <button class="kinh-alert-btn" (click)="scrollToVerify()">Xác Nhận & Xem Vé</button>
+            <div class="verify-actions">
+              @if (verifyClaims().length === 1) {
+                <button type="button" class="t-btn green verify-approve" [disabled]="!synced()" (click)="approveKinh(verifyClaims()[0].userId)">Vé đúng</button>
+                <button type="button" class="t-btn outline verify-reject" [disabled]="!synced()" (click)="rejectKinh(verifyClaims()[0].userId)">Vé sai</button>
+              } @else {
+                <button type="button" class="t-btn verify-challenge" [disabled]="!synced()" (click)="startChallenge()">Thử thách</button>
+              }
+              <button type="button" class="t-btn ghost verify-close" (click)="showVerifyDialog.set(false)">Đóng</button>
+            </div>
           </div>
         </div>
       }
@@ -585,46 +741,39 @@ interface SheetInfo {
         <app-report-dialog (close)="closeReportDialog()"></app-report-dialog>
       }
 
-      <!-- Leave Confirmation Dialog -->
       <!-- Room Not Found Popup -->
       @if (showRoomNotFoundPopup()) {
-        <div class="leave-dialog-backdrop">
-          <div class="leave-dialog">
-            <ng-icon name="iconoirWarningTriangle" class="leave-dialog-icon"></ng-icon>
-            <h3>Phòng Không Tồn Tại</h3>
+        <div class="t-overlay">
+          <div class="t-dialog dlg" role="alertdialog" aria-modal="true">
+            <img src="/stickers/tet/xiu.svg" alt="" />
+            <h3 class="t-title">Phòng Không Tồn Tại</h3>
             <p>Phòng này đã bị xóa hoặc không tồn tại.</p>
-            <div class="leave-dialog-actions">
-              <button class="btn-leave" (click)="onRoomNotFoundOk()">OK</button>
-            </div>
+            <button class="t-btn" (click)="onRoomNotFoundOk()">OK</button>
           </div>
         </div>
       }
 
       <!-- Room Error Popup (e.g., room closed) -->
       @if (showRoomErrorPopup()) {
-        <div class="leave-dialog-backdrop">
-          <div class="leave-dialog">
-            <ng-icon name="iconoirWarningTriangle" class="leave-dialog-icon"></ng-icon>
-            <h3>Không Thể Vào Phòng</h3>
+        <div class="t-overlay">
+          <div class="t-dialog dlg" role="alertdialog" aria-modal="true">
+            <img src="/stickers/tet/xiu.svg" alt="" />
+            <h3 class="t-title">Không Thể Vào Phòng</h3>
             <p>{{ roomErrorMessage() }}</p>
-            <div class="leave-dialog-actions">
-              <button class="btn-leave" (click)="onRoomErrorOk()">OK</button>
-            </div>
+            <button class="t-btn" (click)="onRoomErrorOk()">OK</button>
           </div>
         </div>
       }
 
       <!-- Leave Confirmation Dialog -->
       @if (showLeaveDialog()) {
-        <div class="leave-dialog-backdrop" (click)="cancelLeaveDialog()">
-          <div class="leave-dialog" (click)="$event.stopPropagation()">
-            <ng-icon name="iconoirLogOut" class="leave-dialog-icon"></ng-icon>
-            <h3>Rời Phòng?</h3>
-            <p>Bạn có chắc chắn muốn rời khỏi phòng này không?</p>
-            <div class="leave-dialog-actions">
-              <button class="btn-cancel" (click)="cancelLeaveDialog()">Ở Lại</button>
-              <button class="btn-leave" (click)="confirmLeaveRoom()">Rời Phòng</button>
-            </div>
+        <div class="t-overlay" (click)="cancelLeaveDialog()">
+          <div class="t-dialog dlg" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+            <img src="/stickers/tet/xiu.svg" alt="" />
+            <h3 class="t-title">{{ showCallerStage() ? 'Rời phòng giữa ván?' : 'Rời phòng?' }}</h3>
+            <p>{{ isOwner() ? 'Bạn là chủ phòng: rời đi thì phòng đóng và mọi người bị đưa về sảnh.' : showCallerStage() ? 'Cả phòng còn đang chơi vui đó nha.' : 'Bạn có chắc chắn muốn rời khỏi phòng này không?' }}</p>
+            <button class="t-btn" (click)="cancelLeaveDialog()">Ở lại</button>
+            <button class="t-btn ghost danger-text" (click)="confirmLeaveRoom()">Rời phòng</button>
           </div>
         </div>
       }
@@ -639,724 +788,241 @@ interface SheetInfo {
     </div>
   `,
   styles: [`
-    .room-container {
-      min-height: 100vh;
-      min-height: 100dvh; /* iOS dynamic viewport height */
-      background: #18191A;
-      color: #E4E6EB;
-      display: flex;
-      flex-direction: column;
-      /* Removed overflow-y: auto - iOS Safari needs native scroll for sticky to work */
-    }
-    /* Password Dialog */
-    .password-dialog-backdrop {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.8);
-      z-index: 1000; display: flex; align-items: center; justify-content: center;
-    }
-    .password-dialog {
-      background: #242526; border-radius: 16px; padding: 24px 32px;
-      max-width: 360px; width: 90%; text-align: center;
-      box-shadow: 0 8px 40px rgba(0,0,0,0.4);
-    }
-    .password-dialog h3 { margin: 0 0 8px; font-size: 20px; color: #E4E6EB; display: flex; align-items: center; justify-content: center; gap: 8px; }
-    .dialog-icon { font-size: 34px; }
-    .password-dialog p { margin: 0 0 16px; color: #B0B3B8; font-size: 14px; }
-    .password-dialog input {
-      width: 100%; padding: 12px; border: 1px solid #3A3B3C;
-      border-radius: 8px; background: #3A3B3C; color: #E4E6EB;
-      font-size: 16px; text-align: center; box-sizing: border-box;
-    }
-    .password-dialog input:focus { outline: none; border-color: #1877F2; }
-    .password-error { color: #FA383E; font-size: 13px; margin: 8px 0 0; }
-    .password-dialog-actions { display: flex; gap: 12px; margin-top: 20px; }
-    .password-dialog-actions button {
-      flex: 1; padding: 10px 16px; border-radius: 8px; font-size: 15px;
-      font-weight: 600; cursor: pointer; font-family: inherit; border: none;
-    }
-    .btn-cancel { background: #3A3B3C; color: #E4E6EB; }
-    .btn-cancel:hover { background: #4E4F50; }
-    .btn-submit { background: #1877F2; color: white; }
-    .btn-submit:hover:not(:disabled) { background: #166FE5; }
-    .btn-submit:disabled { opacity: 0.5; cursor: not-allowed; }
+    :host { display: block; }
+    .room-container { min-height: 100vh; min-height: 100dvh; background: var(--paper); color: var(--ink); display: flex; flex-direction: column; }
+    .center { text-align: center; }
+    .muted { color: var(--muted); font-size: 13px; }
 
-    /* Leave Confirmation Dialog */
-    .leave-dialog-backdrop {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.8);
-      z-index: 1000; display: flex; align-items: center; justify-content: center;
-    }
-    .leave-dialog {
-      background: #242526; border-radius: 16px; padding: 24px 32px;
-      max-width: 360px; width: 90%; text-align: center;
-      box-shadow: 0 8px 40px rgba(0,0,0,0.4);
-      animation: leaveDialogPop 0.2s ease-out;
-    }
-    @keyframes leaveDialogPop {
-      0% { transform: scale(0.9); opacity: 0; }
-      100% { transform: scale(1); opacity: 1; }
-    }
-    .leave-dialog-icon { font-size: 48px; color: #FA383E; margin-bottom: 8px; }
-    .leave-dialog h3 { margin: 0 0 8px; font-size: 20px; color: #E4E6EB; }
-    .leave-dialog p { margin: 0 0 20px; color: #B0B3B8; font-size: 14px; }
-    .leave-dialog-actions { display: flex; gap: 12px; }
-    .leave-dialog-actions button {
-      flex: 1; padding: 10px 16px; border-radius: 8px; font-size: 15px;
-      font-weight: 600; cursor: pointer; font-family: inherit; border: none;
-    }
-    .leave-dialog .btn-cancel { background: #3A3B3C; color: #E4E6EB; }
-    .leave-dialog .btn-cancel:hover { background: #4E4F50; }
-    .leave-dialog .btn-leave { background: #FA383E; color: white; }
-    .leave-dialog .btn-leave:hover { background: #E5343A; }
-
-    .loading {
-      display: flex; flex-direction: column; align-items: center;
-      justify-content: center; height: 100vh; gap: 16px;
-    }
-
-    .audio-suspended-banner {
-      background: linear-gradient(90deg, #FF6B35, #F7931E);
-      color: white; padding: 10px 16px;
-      display: flex; align-items: center; justify-content: center; gap: 8px;
-      cursor: pointer; font-size: 14px; font-weight: 500;
-      animation: pulseBanner 1.5s ease-in-out infinite;
-    }
-    .audio-suspended-banner:hover { filter: brightness(1.1); }
-    .banner-icon { font-size: 18px; }
-    @keyframes pulseBanner {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.85; }
-    }
-    .spinner {
-      width: 40px; height: 40px; border: 3px solid #3A3B3C;
-      border-top-color: #1877F2; border-radius: 50%; animation: spin 0.8s linear infinite;
-    }
+    .loading { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; gap: 16px; color: var(--muted); }
+    .spinner { width: 40px; height: 40px; border: 3px solid var(--line); border-top-color: var(--red); border-radius: 50%; animation: spin .8s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
-    .loading p { color: #B0B3B8; }
 
-    .sticky-top {
-      position: -webkit-sticky; /* Safari */
-      position: sticky;
-      top: 0;
-      z-index: 100;
-      background: #18191A; /* Ensure background for sticky overlay */
-    }
-    .room-header {
-      background: #242526; padding: 12px 20px; display: flex;
-      align-items: center; justify-content: space-between; border-bottom: 1px solid #3A3B3C;
-    }
-    .room-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .room-title h2 { margin: 0; font-size: 18px; color: #E4E6EB; }
-    .room-code {
-      background: #1877F2; padding: 2px 8px; border-radius: 4px; font-size: 12px;
-      font-weight: 600; color: white; cursor: pointer; position: relative; user-select: none;
-    }
-    .room-code:active { background: #1565C0; }
-    .copied-tooltip {
-      position: absolute; top: -28px; left: 50%; transform: translateX(-50%);
-      background: #00A400; color: white; padding: 2px 8px; border-radius: 4px;
-      font-size: 10px; white-space: nowrap; animation: tooltipFade 1.5s ease-out forwards; pointer-events: none;
-    }
-    @keyframes tooltipFade {
-      0% { opacity: 1; transform: translateX(-50%); }
-      70% { opacity: 1; transform: translateX(-50%) translateY(-4px); }
-      100% { opacity: 0; transform: translateX(-50%) translateY(-8px); }
-    }
-    .price-badge { background: #00A400; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; color: white; }
-    .kinh-prize-badge {
-      background: linear-gradient(135deg, #FFD700, #FFA500);
-      padding: 2px 10px;
-      border-radius: 4px;
-      font-size: 11px;
-      font-weight: 700;
-      color: #1a1a1a;
-      text-shadow: 0 1px 0 rgba(255,255,255,0.3);
-      box-shadow: 0 1px 3px rgba(255,165,0,0.4);
-      animation: prizePulse 2s ease-in-out infinite;
-    }
-    @keyframes prizePulse {
-      0%, 100% { box-shadow: 0 1px 3px rgba(255,165,0,0.4); }
-      50% { box-shadow: 0 2px 8px rgba(255,165,0,0.6); }
-    }
+    .dlg { text-align: center; align-items: stretch; }
+    .dlg h3 { font-size: 22px; }
+    .dlg p { color: var(--muted); font-size: 14px; }
+    .dlg img { width: 104px; height: 104px; align-self: center; }
+    .dlg input { text-align: center; }
+    .dlg .password-error { color: var(--red); }
+    .t-btn { flex-shrink: 0; }
+    .t-btn.danger-text { color: var(--red); }
 
-    .room-actions { display: flex; gap: 8px; align-items: center; }
-    .hands-free-toggle {
-      background: #3A3B3C; border: 1px solid #4E4F50; border-radius: 6px;
-      padding: 4px 10px; cursor: pointer; font-size: 12px; font-weight: 600;
-      color: #B0B3B8; font-family: inherit;
-    }
-    .hands-free-toggle.active { background: rgba(0,164,0,0.2); border-color: #00A400; color: #00A400; }
-    .toggle-icon { font-size: 14px;  }
-    .sound-toggle { background: none; border: 1px solid #3A3B3C; border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 18px; }
-    .report-btn {
-      background: none; border: 1px solid #3A3B3C; border-radius: 6px;
-      padding: 4px 10px; cursor: pointer; font-size: 14px; color: #E4E6EB;
-      display: flex; align-items: center; gap: 6px; font-family: inherit;
-    }
-    .report-btn ng-icon { font-size: 18px; }
-    .report-btn:hover { border-color: #1877F2; color: #1877F2; }
-    .music-toggle { background: none; border: 1px solid #3A3B3C; border-radius: 6px; padding: 4px 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
-    .music-toggle .music-icon { width: 20px; height: 20px; stroke: #E4E6EB; }
-    .music-toggle:hover { border-color: #1877F2; }
-    .music-toggle:hover .music-icon { stroke: #1877F2; }
-    .music-toggle.muted .music-icon { stroke: #65676B; }
-    .leave-btn {
-      background: #FA383E; border: none; color: white; padding: 6px 14px;
-      border-radius: 6px; cursor: pointer; font-size: 13px; font-family: inherit;
-      display: flex; align-items: center; gap: 6px;
-    }
-    .leave-btn ng-icon { font-size: 16px; }
-    .leave-btn:hover:not(:disabled) { background: #E5343A; }
-    .leave-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .audio-suspended-banner { width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--gold); color: var(--ink); border-radius: 0; font-size: 14px; }
 
-    /* Playing mode: show only room name, code, hands-free, sound-toggle */
-    .room-header.playing-mode .price-badge,
-    .room-header.playing-mode .kinh-prize-badge,
-    .room-header.playing-mode .music-toggle,
-    .room-header.playing-mode .report-btn,
-    .room-header.playing-mode .leave-btn { display: none; }
+    .sticky-top { position: sticky; top: 0; z-index: 100; }
+    .room-header { display: flex; align-items: center; gap: 6px; height: 60px; padding: 0 8px; background: var(--red); color: var(--card); }
+    .room-header h2 { font-size: 18px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; }
+    .spacer { flex: 1; }
+    .hbtn { flex-shrink: 0; min-width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--card); font-size: 20px; border-radius: 10px; }
+    .hbtn svg { width: 22px; height: 22px; }
+    .hbtn.hands { font-size: 18px; }
+    .hbtn.hands.on { background: var(--gold); color: var(--ink); }
+    .hbtn.book { border: 2px solid var(--gold); color: var(--gold); font-size: 14px; }
+    .btn-text { display: none; font-size: 13px; }
+    .room-code { display: none; position: relative; min-height: 44px; padding: 0 8px; color: var(--gold-soft); font-size: 18px; letter-spacing: 2px; }
+    .copied-tooltip { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); background: var(--green); color: var(--card); padding: 2px 8px; border-radius: 6px; font: 600 12px var(--font-body); letter-spacing: 0; white-space: nowrap; }
+    .price { font-size: 11px; line-height: 1.25; text-align: right; max-width: 88px; }
+    .count { text-align: center; line-height: 1.1; }
+    .count small { display: block; font-size: 11px; }
+    .pill { flex-shrink: 0; display: inline-block; background: var(--gold); color: var(--ink); border-radius: 12px; padding: 3px 10px; font-size: 16px; white-space: nowrap; }
+    .prize { display: none; }
 
-    .room-body { display: flex; flex: 1; max-width: 1700px!important; }
-    .game-area { flex: 1; padding: 16px 20px; }
-    .tickets-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-    .tickets-header h3 { margin: 0; font-size: 16px; }
-    .columns-selector { display: flex; gap: 4px; align-items: center; }
-    .col-btn {
-      width: 28px; height: 28px; border-radius: 6px; border: 1px solid #3A3B3C;
-      background: #242526; color: #B0B3B8; font-size: 12px; font-weight: 600;
-      font-family: inherit; cursor: pointer; display: flex; align-items: center; justify-content: center;
-    }
-    .col-btn:hover { background: #3A3B3C; }
-    .col-btn.active { background: #1877F2; border-color: #1877F2; color: white; }
-    .tickets-grid { display: grid; gap: 12px; }
+    .room-body { display: flex; flex-direction: column; gap: 10px; padding: 10px; width: 100%; max-width: 1600px; margin: 0 auto; }
+    .room-body > * { min-width: 0; }
+    .game-area { display: flex; flex-direction: column; gap: 10px; }
 
-    /* Sheets display */
-    .my-sheets { margin-bottom: 16px; flex: 1; display: flex; flex-direction: column; }
-    .sheets-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; flex-shrink: 0; }
-    .sheets-header h3 { margin: 0; font-size: 16px; color: #E4E6EB; }
-    .sheets-grid {
-      display: grid;
-      gap: 16px;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      flex: 1;
-      align-content: start;
-    }
+    .ava { position: relative; flex-shrink: 0; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 14px; }
+    .ava img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+    .who { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left; }
+    .who strong, .who small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .who strong { font-size: 14px; }
+    .who small { font-size: 12px; font-weight: 400; color: var(--muted); }
 
-    /* Single sheet - maximize space on PC */
-    .sheets-grid.single-sheet {
-      grid-template-columns: 1fr;
-      justify-items: center;
-      align-content: center;
-    }
-    .sheets-grid.single-sheet app-sheet-display {
-      width: 100%;
-      max-width: 900px;
-    }
-    .sheets-grid.single-sheet ::ng-deep .sheet {
-      max-width: 100% !important;
-    }
-    .sheets-grid.single-sheet ::ng-deep .cell {
-      height: 56px;
-    }
-    .sheets-grid.single-sheet ::ng-deep .cell-num {
-      font-size: 22px;
-      font-weight: 600;
-    }
-    .sheets-grid.single-sheet ::ng-deep .sheet-title {
-      font-size: 24px;
-      padding: 12px 16px;
-    }
-    .sheets-grid.single-sheet ::ng-deep .ticket-number-badge {
-      width: 30px;
-      height: 30px;
-      font-size: 16px;
-    }
-    .sheets-grid.single-sheet ::ng-deep .ticket-section {
-      padding-left: 40px;
-    }
-    .sheets-grid.single-sheet ::ng-deep .ticket-row {
-      gap: 4px;
+    .people-strip { display: flex; gap: 4px; overflow-x: auto; margin: -10px -10px 0; padding: 8px 8px 4px; background: var(--card); border-bottom: 1px solid var(--line); scrollbar-width: none; }
+    .chip { flex: 1 0 62px; max-width: 84px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .chip.idle .ava, .chip.idle .chip-name { opacity: .5; }
+    .chip.offline { filter: grayscale(1); }
+    .chip-name { max-width: 100%; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .badge { position: absolute; top: -5px; right: -9px; background: var(--gold); color: var(--ink); border: 2px solid var(--card); border-radius: 10px; padding: 0 5px; font-size: 14px; line-height: 16px; }
+
+    .stage-col.pinned { position: sticky; top: 60px; z-index: 90; background: var(--paper); padding: 4px 0; }
+    .stage-controls { margin-top: 10px; }
+
+    .lobby-col { display: flex; flex-direction: column; gap: 10px; }
+    .invite-card { padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .invite-card .label { font-size: 12px; color: var(--muted); }
+    .invite-code { min-height: 44px; font-size: 34px; letter-spacing: 4px; }
+    .invite-card .t-btn { width: 100%; }
+    .roster h3 { font-size: 14px; margin-bottom: 6px; }
+    .roster-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
+    .roster-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; min-height: 52px; }
+    .roster-row.offline { opacity: .5; }
+    .roster-row .ava { width: 32px; height: 32px; font-size: 12px; }
+    .state { font-size: 12px; color: var(--muted); }
+    .state.ok { color: var(--green); }
+
+    .prep-guide { padding: 14px 12px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+    .prep-guide strong { font-size: 20px; color: var(--red); }
+    .prep-guide span { font-size: 13px; color: var(--muted); }
+
+    .notice { display: flex; align-items: center; gap: 10px; background: var(--gold-soft); border: 1px solid var(--gold); border-radius: var(--radius-card); padding: 10px 14px; font-size: 14px; }
+    .notice ng-icon { font-size: 24px; flex-shrink: 0; }
+    .notice img { width: 56px; height: 56px; flex-shrink: 0; }
+    .notice.danger { background: var(--card); border: 2px solid var(--red); color: var(--red-deep); }
+    .idle-state { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 32px 16px; }
+    .idle-state img { width: 112px; height: 112px; }
+    .idle-state h3 { font-size: 22px; color: var(--red); }
+    .idle-state small { color: var(--muted); max-width: 280px; }
+
+    .sheets-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+    .sheets-grid app-sheet-display { display: block; width: 100%; max-width: 720px; margin: 0 auto; }
+
+    .back-lobby { min-height: 44px; font-size: 14px; }
+
+    .verify-dialog { overflow: hidden; gap: 8px; }
+    .verify-dialog > h3 { color: var(--red); font-size: 20px; text-align: center; flex-shrink: 0; }
+    .verify-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .verify-body > * { flex-shrink: 0; }
+    .verify-ticket-section { background: var(--gold-soft); border: 2px solid var(--gold); border-radius: var(--radius-card); padding: 8px; }
+    .verify-ticket-section h4 { color: var(--red); font-size: 16px; overflow-wrap: anywhere; }
+    .verify-ticket-section app-ticket-display { display: block; margin-bottom: -12px; }
+    .verdict { margin-bottom: 6px; font-size: 13px; font-weight: 700; color: var(--green); }
+    .verdict.bad { color: var(--red); }
+    .verify-actions { display: flex; flex-wrap: wrap; gap: 8px; flex-shrink: 0; }
+    .verify-actions .t-btn { flex: 1 1 40%; }
+    .verify-actions .verify-close { flex-basis: 100%; min-height: 44px; }
+
+    .host-call { flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .host-call-btn, .host-call-stop { min-width: 72px; min-height: 48px; padding: 0 8px; border-radius: 12px; background: var(--gold); color: var(--ink); font-size: 15px; font-weight: 700; white-space: nowrap; }
+    .host-call-stop { min-height: 44px; background: var(--paper); color: var(--red); font-size: 12px; }
+    .auto-state { font-size: 11px; color: var(--muted); white-space: nowrap; }
+    .invite-price { font-size: 13px; color: var(--muted); }
+
+    .app-toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 1500; max-width: 90%; width: max-content; background: var(--ink); color: var(--card); border-radius: 12px; padding: 10px 16px; font-size: 14px; font-weight: 600; }
+    .offline-banner { position: fixed; left: 0; right: 0; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 260; display: flex; flex-direction: column; align-items: center; padding: 8px 12px; background: var(--ink); color: var(--card); font-size: 13px; }
+
+    /* "Someone is waiting": dim (below the bar and Kinh) + band (above), both click-through */
+    .wait-dim, .wait-alert { position: fixed; pointer-events: none; }
+    .wait-dim { inset: 0; z-index: 240; background: var(--overlay); animation: fadeIn .15s ease-out; }
+    .wait-dim svg { width: 100%; height: 100%; fill: var(--gold); opacity: .22; }
+    .wait-dim g { animation: spin 14s linear infinite; }
+    .wait-alert { z-index: 600; top: 46%; left: 0; right: 0; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px 16px; background: var(--red); color: var(--card); border-block: 7px solid var(--gold); text-align: center; animation: slam .3s cubic-bezier(.34, 1.56, .64, 1); }
+    .wait-alert .ava { width: 80px; height: 80px; font-size: 28px; }
+    .wait-alert .name { font-size: 28px; text-transform: uppercase; overflow-wrap: anywhere; }
+    .wait-alert .shout { font-size: 40px; color: var(--gold); }
+    .wait-alert .times { font-size: 104px; line-height: 1; color: var(--gold); text-shadow: 0 5px 0 var(--red-deep); }
+    @keyframes fadeIn { from { opacity: 0; } }
+    @keyframes slam { from { transform: translateY(-50%) scale(.7); opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      .wait-dim, .wait-dim g, .wait-alert { animation: none; }
     }
 
-    /* Two sheets - side by side, maximize height */
-    .sheets-grid.two-sheets {
-      grid-template-columns: repeat(2, 1fr);
-      align-content: center;
-      gap: 24px;
-    }
-    .sheets-grid.two-sheets ::ng-deep .sheet {
-      max-width: 100% !important;
-    }
-    .sheets-grid.two-sheets ::ng-deep .cell {
-      height: 44px;
-    }
-    .sheets-grid.two-sheets ::ng-deep .cell-num {
-      font-size: 17px;
-      font-weight: 500;
-    }
-    .sheets-grid.two-sheets ::ng-deep .sheet-title {
-      font-size: 18px;
-    }
+    .wait-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--paper); }
+    .wait-row.me { background: var(--gold-soft); }
+    .wait-row .pill { font-size: 22px; }
 
-    @media (max-width: 1400px) {
-      .sheets-grid.single-sheet ::ng-deep .cell { height: 48px; }
-      .sheets-grid.single-sheet ::ng-deep .cell-num { font-size: 18px; }
-      .sheets-grid.two-sheets ::ng-deep .cell { height: 38px; }
-      .sheets-grid.two-sheets ::ng-deep .cell-num { font-size: 15px; }
-    }
+    /* Bottom sheets (phone and portrait tablet) */
+    .sheet-backdrop { position: fixed; inset: 0; z-index: 200; background: var(--overlay); opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s; }
+    .sheet-backdrop.open { opacity: 1; visibility: visible; }
+    .sheet-panel { position: absolute; bottom: 0; left: 0; right: 0; max-width: 640px; margin: 0 auto; max-height: 82dvh; display: flex; flex-direction: column; background: var(--card); border-top: 4px solid var(--gold); border-radius: 22px 22px 0 0; padding: 10px 12px calc(84px + env(safe-area-inset-bottom, 0px)); transform: translateY(100%); transition: transform .3s ease-out; overflow-y: auto; }
+    .sheet-panel.tall { height: 82dvh; overflow: hidden; }
+    .sheet-panel app-player-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .sheet-backdrop.open .sheet-panel { transform: none; }
+    .sheet-handle { flex-shrink: 0; width: 40px; height: 4px; background: var(--line); border-radius: 2px; margin: 0 auto 10px; }
 
-    @media (max-width: 1200px) {
-      .sheets-grid.two-sheets {
-        grid-template-columns: 1fr;
-      }
-    }
+    .mobile-bottom-bar { position: fixed; bottom: 0; left: 0; right: 0; z-index: 250; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 8px max(8px, env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line); }
+    .bar-btn { flex: 1 0 56px; position: relative; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; white-space: nowrap; border-radius: 16px; }
+    .bar-btn ng-icon { font-size: 22px; }
+    .unread-badge { position: absolute; top: 0; right: 4px; min-width: 18px; height: 18px; padding: 0 5px; background: var(--red); color: var(--card); font-size: 10px; border-radius: 9px; display: flex; align-items: center; justify-content: center; }
+    .bar-main { flex: 100 1 0; min-width: 0; padding: 4px 10px; font-size: 15px; line-height: 1.25; }
+    .bar-kinh { flex: 100 1 0; min-width: 0; --kinh-h: 56px; --kinh-fs: 28px; }
+    .bar-kinh app-kinh-button { display: block; }
+    .bar-kinh ::ng-deep .win-detected-info, .bar-kinh ::ng-deep .no-win-hint { display: none; }
 
-    /* Tablet landscape with 1 sheet - maximize display */
-    @media (min-width: 768px) and (max-width: 1024px) and (orientation: landscape) {
-      .sheets-grid.single-sheet ::ng-deep .cell { height: 44px; }
-      .sheets-grid.single-sheet ::ng-deep .cell-num { font-size: 18px; }
-      .sheets-grid.single-sheet app-sheet-display { max-width: 700px; }
-    }
-
-    @media (max-width: 640px) {
-      .sheets-grid { grid-template-columns: 1fr; gap: 12px; }
-      .sheets-grid.single-sheet ::ng-deep .cell { height: 32px; }
-      .sheets-grid.single-sheet ::ng-deep .cell-num { font-size: 14px; font-weight: 500; }
-      .sheets-grid.single-sheet ::ng-deep .sheet-title { font-size: 14px; padding: 8px 12px; }
-      .sheets-grid.single-sheet ::ng-deep .ticket-number-badge { width: 20px; height: 20px; font-size: 11px; }
-      .sheets-grid.single-sheet ::ng-deep .ticket-section { padding-left: 28px; }
-    }
-
-    .penalty-notice {
-      background: rgba(250,56,62,0.15); border: 1px solid #FA383E;
-      border-radius: 8px; padding: 12px 16px; color: #FF6B6B; margin: 12px 0; font-size: 14px;
-    }
-    .verify-ticket-section {
-      background: rgba(255,215,0,0.1); border: 2px solid #FFD700;
-      border-radius: 12px; padding: 16px; margin: 16px 0;
-    }
-    .verify-ticket-section h3 { margin: 0 0 12px; color: #FFD700; font-size: 15px; }
-    .pause-notice {
-      background: rgba(243,156,18,0.15); border: 1px solid #f39c12;
-      border-radius: 8px; padding: 12px 16px; color: #ffd966; margin: 12px 0; font-size: 14px; text-align: center;
-    }
-    .idle-state {
-      text-align: center;
-      padding: 48px 24px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 8px;
-    }
-    .idle-icon { font-size: 48px; animation: idlePulse 2.5s ease-in-out infinite; }
-    @keyframes idlePulse {
-      0%, 100% { transform: scale(1); opacity: 0.9; }
-      50% { transform: scale(1.08); opacity: 1; }
-    }
-    .idle-title { margin: 0; font-size: 18px; font-weight: 600; }
-    .idle-text { margin: 0; font-size: 15px; color: #B0B3B8; }
-    .idle-hint { margin-top: 8px; font-size: 13px; color: #65676B; max-width: 280px; line-height: 1.4; }
-    .finished-banner {
-      background: rgba(100,100,100,0.15);
-      border: 1px solid #3A3B3C;
-      border-radius: 8px;
-      padding: 12px 16px;
-      color: #B0B3B8;
-      margin: 12px 0;
-      font-size: 14px;
-      text-align: center;
-    }
-
-    /* Sidebar Ready Button Section (desktop) */
-    .sidebar-ready-section {
-      display: none; /* Hidden by default, shown on desktop via media query */
-      background: #242526;
-      border-radius: 12px;
-      padding: 12px;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
-    }
-    .sidebar-ready-btn {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      width: 100%;
-      padding: 14px 16px;
-      border-radius: 10px;
-      border: 2px solid #4A4B4C;
-      background: linear-gradient(135deg, #3A3B3C 0%, #2D2E2F 100%);
-      color: #B0B3B8;
-      font-size: 14px;
-      font-weight: 700;
-      letter-spacing: 2px;
-      cursor: pointer;
-      font-family: inherit;
-      transition: all 0.3s ease;
-    }
-    .sidebar-ready-btn:hover {
-      background: linear-gradient(135deg, #4A4B4C 0%, #3A3B3C 100%);
-      border-color: #5A5B5C;
-    }
-    .sidebar-ready-btn.is-ready {
-      background: linear-gradient(135deg, #FFD700 0%, #FFA500 100%);
-      border-color: #FFE44D;
-      color: #000000;
-      box-shadow: 0 0 15px rgba(255, 215, 0, 0.5), 0 0 30px rgba(255, 165, 0, 0.3);
-      animation: sidebarReadyPulse 2s ease-in-out infinite;
-    }
-    .sidebar-ready-btn.is-ready:hover {
-      background: linear-gradient(135deg, #FFE14D 0%, #FFB732 100%);
-    }
-    .sidebar-ready-btn .ready-icon {
-      font-size: 16px;
-    }
-    .sidebar-ready-btn .ready-text {
-      text-shadow: 0 1px 2px rgba(0,0,0,0.3);
-    }
-    .sidebar-ready-btn.is-ready .ready-text {
-      text-shadow: 0 1px 2px rgba(0,0,0,0.2);
-    }
-    @keyframes sidebarReadyPulse {
-      0%, 100% {
-        box-shadow: 0 0 15px rgba(255, 215, 0, 0.5), 0 0 30px rgba(255, 165, 0, 0.3);
-      }
-      50% {
-        box-shadow: 0 0 20px rgba(255, 215, 0, 0.7), 0 0 40px rgba(255, 165, 0, 0.4);
-      }
-    }
-
-    /* Kinh Alert Popup */
-    .kinh-alert-backdrop {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.7);
-      z-index: 500; display: flex; align-items: center; justify-content: center;
-      animation: kinhAlertFadeIn 0.2s ease-out;
-    }
-    @keyframes kinhAlertFadeIn { from { opacity: 0; } to { opacity: 1; } }
-    .kinh-alert-popup {
-      background: #242526; border: 2px solid #FFD700; border-radius: 16px;
-      padding: 28px 32px; text-align: center; max-width: 360px; width: 90%;
-      box-shadow: 0 8px 40px rgba(255,215,0,0.3);
-      animation: kinhAlertPop 0.3s cubic-bezier(0.34,1.56,0.64,1);
-    }
-    @keyframes kinhAlertPop {
-      0% { transform: scale(0.8); opacity: 0; }
-      100% { transform: scale(1); opacity: 1; }
-    }
-    .kinh-alert-icon { font-size: 48px; margin-bottom: 8px; color: #FFD700; animation: kinhBell 0.5s ease-in-out 0.2s; }
-    @keyframes kinhBell {
-      0%, 100% { transform: rotate(0); }
-      20% { transform: rotate(15deg); }
-      40% { transform: rotate(-15deg); }
-      60% { transform: rotate(10deg); }
-      80% { transform: rotate(-10deg); }
-    }
-    .kinh-alert-title { margin: 0 0 12px; font-size: 20px; color: #FFD700; font-weight: 700; }
-    .kinh-alert-names { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-bottom: 12px; }
-    .kinh-alert-name {
-      background: rgba(255,215,0,0.15); border: 1px solid #FFD700; color: #FFD700;
-      padding: 3px 10px; border-radius: 20px; font-size: 13px; font-weight: 600;
-    }
-    .kinh-alert-desc { color: #B0B3B8; font-size: 14px; margin: 0 0 16px; }
-    .kinh-alert-btn {
-      background: linear-gradient(135deg, #FFD700, #FFA500); color: #000; border: none;
-      padding: 10px 28px; border-radius: 8px; font-size: 15px; font-weight: 700;
-      cursor: pointer; font-family: inherit; transition: transform 0.15s;
-    }
-    .kinh-alert-btn:hover { transform: scale(1.04); }
-    .kinh-alert-btn:active { transform: scale(0.97); }
-
-    .near-win-toast-stack {
-      position: fixed; top: 80px; left: 50%; transform: translateX(-50%);
-      z-index: 1000; width: 90%; max-width: 320px;
-      display: flex; flex-direction: column; gap: 8px;
-    }
-    .near-win-toast { animation: toastSlideIn 0.3s ease-out, toastFadeOut 0.3s ease-in 2.7s forwards; }
-    .near-win-toast-content {
-      display: flex; align-items: center; gap: 12px;
-      background: linear-gradient(135deg, #1877F2, #0D47A1);
-      padding: 12px 20px; border-radius: 12px;
-      box-shadow: 0 8px 32px rgba(24,119,242,0.4);
-      border: 1px solid rgba(255,255,255,0.15);
-    }
-    .near-win-avatar {
-      width: 40px; height: 40px; border-radius: 50%; overflow: hidden; flex-shrink: 0;
-      background: rgba(255,255,255,0.2); display: flex; align-items: center; justify-content: center;
-    }
-    .near-win-avatar img { width: 100%; height: 100%; object-fit: cover; }
-    .near-win-avatar-letter { color: white; font-size: 18px; font-weight: 700; }
-    .near-win-text { display: flex; flex-direction: column; gap: 2px; color: white; }
-    .near-win-text strong { font-size: 14px; }
-    .near-win-text span { font-size: 12px; opacity: 0.9; }
-    .near-win-count-sticker {
-      font-size: 28px; font-weight: 900; font-style: italic; color: #FFD700;
-      text-shadow: -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 0 8px rgba(255,215,0,0.6), 0 0 16px rgba(255,165,0,0.3);
-      line-height: 1; flex-shrink: 0; margin-left: auto;
-      transform: rotate(-8deg); animation: stickerPop 0.4s cubic-bezier(0.34,1.56,0.64,1) forwards;
-    }
-    .sticker-x {
-      font-size: 18px; color: #FFF;
-      text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000;
-      margin-right: 1px;
-    }
-    @keyframes stickerPop {
-      0% { transform: rotate(-8deg) scale(0); }
-      60% { transform: rotate(-8deg) scale(1.3); }
-      100% { transform: rotate(-8deg) scale(1); }
-    }
-    @keyframes toastSlideIn { from { opacity: 0; transform: translateY(-20px); } to { opacity: 1; } }
-    @keyframes toastFadeOut { from { opacity: 1; } to { opacity: 0; } }
-
-    /* Bottom Sheet shared styles */
-    .sheet-backdrop {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.5);
-      z-index: 200; opacity: 0; pointer-events: none; transition: opacity 0.3s; display: none;
-    }
-    .sheet-backdrop.open { opacity: 1; pointer-events: auto; }
-    .sheet-panel {
-      position: absolute; bottom: 0; left: 0; right: 0;
-      background: #242526; border-radius: 16px 16px 0 0;
-      max-height: 75vh; overflow: hidden;
-      transform: translateY(100%); transition: transform 0.3s ease-out;
-      padding: 12px 16px calc(24px + 68px + env(safe-area-inset-bottom, 0px));
-      display: flex;
-      flex-direction: column;
-    }
-    .sheet-panel app-player-list {
-      flex: 1;
-      min-height: 0;
-      display: flex;
-      flex-direction: column;
-    }
-    .sheet-backdrop.open .sheet-panel { transform: translateY(0); }
-    .sheet-handle { width: 36px; height: 4px; background: #65676B; border-radius: 2px; margin: 0 auto 12px; }
-    .sheet-title { font-size: 16px; font-weight: 700; color: #E4E6EB; margin-bottom: 12px; text-align: center; }
-
-    /* Mobile Bottom Bar */
-    .mobile-bottom-bar {
-      position: fixed; bottom: 0; left: 0; right: 0; z-index: 250;
-      background: #242526; border-top: 1px solid #3A3B3C;
-      display: none; align-items: stretch; padding: 6px 10px; gap: 8px;
-      padding-bottom: max(6px, env(safe-area-inset-bottom));
-    }
-    .bar-btn {
-      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: 3px; background: #3A3B3C; border: none; border-radius: 12px;
-      padding: 8px 6px; cursor: pointer; font-family: inherit; min-height: 48px;
-      position: relative;
-    }
-    .bar-btn:active { background: #4E4F50; }
-    .bar-icon { font-size: 18px; line-height: 1; }
-    .bar-label { font-size: 11px; color: #B0B3B8; font-weight: 600; }
-    .unread-badge {
-      position: absolute; top: 4px; right: 4px;
-      min-width: 18px; height: 18px; padding: 0 5px;
-      background: #E53935; color: white; font-size: 10px; font-weight: 700;
-      border-radius: 9px; display: flex; align-items: center; justify-content: center;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.3);
-    }
-    .bar-kinh { flex: 2; display: flex; align-items: stretch; min-height: 48px; }
-    .bar-kinh ::ng-deep app-kinh-button { display: flex; width: 100%; }
-    .bar-kinh ::ng-deep .kinh-wrapper { width: 100%; display: flex; align-items: stretch; }
-    .bar-kinh ::ng-deep .kinh-main-btn {
-      padding: 0 6px !important; font-size: 15px !important; letter-spacing: 3px !important;
-      width: 100%; border-radius: 12px !important; box-shadow: 0 2px 10px rgba(233,69,96,0.4) !important;
-    }
-    .bar-kinh ::ng-deep .kinh-main-btn:hover:not(:disabled) { transform: none !important; }
-    .bar-kinh ::ng-deep .win-detected-info, .bar-kinh ::ng-deep .no-win-hint { display: none !important; }
-
-    /* Mobile Ready Button */
-    .bar-ready-btn {
-      flex: 2;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      min-height: 48px;
-      border-radius: 12px;
-      border: 2px solid #4A4B4C;
-      background: linear-gradient(135deg, #3A3B3C 0%, #2D2E2F 100%);
-      color: #B0B3B8;
-      font-size: 13px;
-      font-weight: 700;
-      letter-spacing: 1px;
-      cursor: pointer;
-      font-family: inherit;
-      transition: all 0.3s ease;
-    }
-    .bar-ready-btn.is-ready {
-      background: linear-gradient(135deg, #FFD700 0%, #FFA500 100%);
-      border-color: #FFE44D;
-      color: #000000;
-      box-shadow: 0 0 15px rgba(255, 215, 0, 0.5), 0 0 30px rgba(255, 165, 0, 0.3);
-      animation: barReadyPulse 2s ease-in-out infinite;
-    }
-    .bar-ready-icon {
-      font-size: 16px;
-    }
-    .bar-ready-text {
-      font-size: 12px;
-    }
-    @keyframes barReadyPulse {
-      0%, 100% {
-        box-shadow: 0 0 15px rgba(255, 215, 0, 0.5), 0 0 30px rgba(255, 165, 0, 0.3);
-      }
-      50% {
-        box-shadow: 0 0 20px rgba(255, 215, 0, 0.7), 0 0 40px rgba(255, 165, 0, 0.4);
-      }
-    }
-
-    /* Desktop: hide mobile elements, show sidebar */
-    .desktop-sidebar { display: none; }
-    .desktop-player-list { display: block; }
-    .inline-controls { margin-top: 0; margin-bottom: 12px; }
-
-    /* Desktop (>= 768px): Floating sidebar layout */
-    @media (min-width: 768px) {
-      .room-body {
-        position: relative;
-        max-width: 1600px;
-        margin: 0 auto;
-        width: 100%;
-      }
-      .game-area {
-        max-width: 1024px;
-        margin: 0 auto;
-        padding: 24px;
-      }
-      .desktop-sidebar {
-        display: flex;
-        flex-direction: column;
-        position: fixed;
-        top: 140px;
-        right: calc((100vw - 1600px) / 2);
-        width: 300px;
-        max-height: calc(100vh - 160px);
-        z-index: 50;
-        gap: 12px;
-      }
-      .inline-controls {
-        background: #242526;
-        border-radius: 12px;
-        // padding: 16px;
-        box-shadow: 0 4px 20px rgba(0,0,0,0.3);
-        flex-shrink: 0;
-      }
-      .desktop-player-list {
-        flex: 1;
-        min-height: 0;
-        overflow: hidden;
-        background: #242526;
-        border-radius: 12px;
-        // padding: 12px;
-        box-shadow: 0 4px 20px rgba(0,0,0,0.3);
-        display: flex;
-        flex-direction: column;
-        position: relative;
-      }
-      .desktop-player-list app-player-list {
-        flex: 1;
-        min-height: 0;
-        display: flex;
-        flex-direction: column;
-      }
-      /* Sidebar expand toggle button - top right corner */
-      .sidebar-expand-toggle {
-        position: absolute;
-        top: 0;
-        right: 5px; 
-        z-index: 10;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 28px;
-        height: 28px;
-        padding: 0;
-        background: rgba(58, 59, 60, 0.9);
-        border: none;
-        border-radius: 6px;
-        color: #B0B3B8;
-        cursor: pointer;
-        transition: all 0.2s;
-      }
-      .sidebar-expand-toggle:hover {
-        background: #4E4F50;
-        color: #E4E6EB;
-      }
-      .sidebar-expand-toggle .expand-icon {
-        font-size: 16px;
-      }
-      /* Expanded state - hide controls panel */
-      .desktop-sidebar.expanded .inline-controls,
-      .desktop-sidebar.expanded .sidebar-ready-section {
-        display: none;
-      }
-      .desktop-player-list.expanded {
-        flex: 1;
-        height: auto;
-        max-height: none;
-      }
-      .sidebar-ready-section {
-        display: block;
-      }
-    }
-    /* Adjust for smaller screens (768px - 1600px) */
-    @media (min-width: 768px) and (max-width: 1600px) {
-      .desktop-sidebar {
-        right: 24px;
-      }
-      .game-area {
-        max-width: calc(100% - 320px);
-        margin-left: 0;
-        margin-right: auto;
-      }
-    }
-
-    /* Large screens (>= 1600px): wider sidebar with flexbox layout */
-    @media (min-width: 1600px) {
-      .room-body {
-        display: flex;
-        gap: 24px;
-        padding: 0 24px;
-        max-width: none;
-      }
-      .game-area {
-        flex: 1;
-        max-width: none;
-        margin: 0;
-      }
-      .desktop-sidebar {
-        position: sticky;
-        top: 140px;
-        width: 400px;
-        min-width: 400px;
-        max-width: 400px;
-        right: auto;
-        align-self: flex-start;
-      }
-    }
+    .room-container.has-bar { padding-bottom: 88px; }
+    .inline-kinh, .desktop-sidebar { display: none; }
 
     @media (max-width: 767px) {
-      .near-win-toast-stack { top: 56px; }
-      .room-header { padding: 8px 12px; flex-wrap: wrap; gap: 8px; }
-      .room-title { gap: 6px; min-width: 0; flex: 1; }
-      .room-title h2 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 85px; }
-      .room-code, .price-badge, .kinh-prize-badge { font-size: 10px; padding: 1px 6px; }
-      .room-actions { gap: 6px; flex-shrink: 0; }
-      .hands-free-toggle { padding: 3px 8px; font-size: 11px; }
-      .sound-toggle, .report-btn, .leave-btn { padding: 3px 6px; font-size: 16px; }
-      .report-btn .btn-text, .leave-btn .btn-text { display: none; }
-      .leave-btn { background: #FA383E; border: 1px solid #FA383E; border-radius: 6px; color: white; }
-      .game-area { padding: 10px 12px; }
-      .room-body { flex-direction: column; }
-      .my-tickets { margin-bottom: 8px; }
-      .tickets-header h3 { font-size: 14px; }
-      .desktop-player-list, .inline-kinh, .inline-controls, .sidebar-ready-section { display: none; }
-      .mobile-bottom-bar { display: flex; }
-      .sheet-backdrop { display: block; }
-      .room-container { padding-bottom: 68px; }
-
+      .room-header.preparing .price { display: none; }
+      .room-header h2 { flex: 0 1 auto; }
+      /* The call button shares the row with the ball: smaller words so they still fit */
+      .stage-col:has(.host-call) ::ng-deep .reading { font-size: 15px; }
     }
-    @media (max-width: 500px) {
-      .tickets-grid { grid-template-columns: 1fr !important; }
-      .columns-selector { display: none; }
+
+    @media (min-width: 768px) {
+      .invite-price { display: none; }
+      .room-header { gap: 10px; padding: 0 16px; }
+      .room-header h2 { font-size: 22px; }
+      .room-code, .btn-text { display: inline-block; }
+      .prize { display: inline-block; }
+      .price { font-size: 13px; max-width: none; white-space: nowrap; }
+      .count { display: none; }
+      .hbtn.hands { padding: 0 12px; }
+      .room-body { padding: 12px; gap: 12px; }
+      .people-strip { margin: -12px -12px 0; justify-content: center; }
+      .lobby-col { display: grid; grid-template-columns: 260px minmax(0, 1fr); align-items: start; }
+      .bar-btn { flex-direction: row; gap: 8px; font-size: 14px; flex-basis: 110px; background: var(--paper); }
+    }
+
+    @media (min-width: 1024px) {
+      .room-body { display: grid; grid-template-columns: minmax(0, 1fr) 260px; align-items: start; }
+      .room-body.has-side { grid-template-columns: 236px minmax(0, 1fr) 248px; }
+      .side-col { grid-column: 1; grid-row: 1; }
+      .lobby-col { display: flex; }
+      .lobby-col .roster { display: none; }
+      .stage-col.pinned { top: 72px; padding: 0; max-height: calc(100dvh - 84px); overflow-y: auto; }
+      .room-body.has-side.full-stage { grid-template-columns: minmax(0, 1fr) 264px; }
+      .full-stage .side-col, .full-stage .game-area { grid-column: 1; }
+      .full-stage .desktop-sidebar { grid-column: 2; grid-row: 1 / span 2; }
+      .stage-controls, .people-strip, .mobile-bottom-bar, .sheet-backdrop { display: none; }
+      .room-container.has-bar { padding-bottom: 0; }
+      .offline-banner { top: 60px; bottom: auto; }
+      .host-call { display: none; }
+      .app-toast { bottom: 24px; }
+      .inline-kinh { display: block; position: sticky; bottom: 0; z-index: 245; width: 100%; max-width: 340px; margin: 0 auto; padding: 4px 0 8px; background: var(--paper); --kinh-h: 64px; --kinh-fs: 32px; }
+      .desktop-sidebar { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 72px; height: calc(100dvh - 84px); }
+      .inline-controls { flex-shrink: 0; max-height: 55%; overflow-y: auto; }
+      .desktop-player-list { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-card); }
+      .waiting-pills { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 48px 8px 8px; max-height: 104px; overflow-y: auto; border-bottom: 1px solid var(--line); }
+      .waiting-pills button { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 22px; font-size: 12px; }
+      .sidebar-expand-toggle { position: absolute; top: 0; right: 0; z-index: 10; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 16px; }
+      .desktop-player-list app-player-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+      .desktop-sidebar.expanded .inline-controls, .desktop-sidebar.expanded .ready-btn { display: none; }
+    }
+
+    @media (min-width: 1280px) {
+      .room-body { grid-template-columns: minmax(0, 1fr) 300px; }
+      .room-body.has-side { grid-template-columns: 264px minmax(0, 1fr) 288px; }
+      .room-body.has-side.full-stage { grid-template-columns: minmax(0, 1fr) 300px; }
+      .sheets-grid:not(.single) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .sheets-grid.single { --cell-h: 52px; --cell-fs: 28px; }
+    }
+
+    /* Small laptop (1024x640): a whole sheet and the KINH button fit without scrolling */
+    @media (min-width: 1024px) and (max-height: 720px) {
+      .sheets-grid, .sheets-grid.single { --cell-h: 32px; --cell-fs: 20px; }
+      .inline-kinh { --kinh-h: 52px; --kinh-fs: 28px; }
+      .inline-kinh ::ng-deep .no-win-hint { margin-top: 4px; }
+      .inline-kinh ::ng-deep .win-detected-info { margin-bottom: 4px; padding: 2px 8px; }
+    }
+
+    /* Short phone (360x640): keep all three tickets of a sheet on screen while playing */
+    @media (max-width: 767px) and (max-height: 700px) {
+      .room-header.playing { height: 48px; }
+      .room-body:has(.stage-col) { gap: 6px; padding: 6px; }
+      .room-body:has(.stage-col) .game-area { gap: 6px; }
+      .people-strip { margin: -6px -6px 0; padding: 6px 8px 4px; }
+      .chip-name { display: none; }
+      .chip .ava { width: 32px; height: 32px; font-size: 12px; }
+      .stage-col.pinned { top: 48px; padding: 0; }
+      .stage-col ::ng-deep .now { padding: 6px; gap: 6px; }
+      .room-body:not(.full-stage) .stage-col ::ng-deep .ball { width: 48px; height: 48px; font-size: 28px; }
+      .stage-col ::ng-deep .reading { font-size: 15px; }
+      .stage-col ::ng-deep .recent span { width: 24px; height: 24px; font-size: 14px; }
+      .stage-col ::ng-deep .board-toggle { width: 48px; min-height: 48px; }
+      .game-area ::ng-deep .assist { min-height: 46px; padding-block: 0; }
+      .sheets-grid { --cell-h: 31px; --cell-fs: 20px; }
+      .sheets-grid ::ng-deep .sheet-header { padding: 0 8px 2px; font-size: 15px; }
+      .sheets-grid ::ng-deep .sheet-body { gap: 4px; }
     }
   `],
 })
@@ -1377,6 +1043,10 @@ export class RoomComponent implements OnInit, OnDestroy {
 
   // Leave confirmation dialog state
   showLeaveDialog = signal(false);
+  /** Set once the player has confirmed (or the room is gone), so the route guard lets go. */
+  private leaving = false;
+  /** Pending answer to a navigation started by the browser's Back button. */
+  private leaveResolver: ((leave: boolean) => void) | null = null;
 
   // Password dialog state
   showPasswordDialog = signal(false);
@@ -1402,9 +1072,26 @@ export class RoomComponent implements OnInit, OnDestroy {
   // Sidebar expanded state (desktop/tablet)
   sidebarExpanded = signal(false);
 
-  // Kinh alert popup for owner
-  showKinhAlert = signal(false);
-  kinhAlertClaimants = signal<string[]>([]);
+  showWaitingList = signal(false);
+  /** False from a disconnect until the server has answered with room:joined again. */
+  synced = signal(false);
+  private wakeLock: { released: boolean; release(): Promise<void> } | null = null;
+  private wakeLockPending = false;
+  private destroyed = false;
+  @ViewChild('sheetList') private sheetList?: PlayerListComponent;
+  readonly avatarColor = avatarColor;
+  readonly initials = initials;
+  readonly rayAngles = Array.from({ length: 12 }, (_, i) => i * 30);
+
+  // Play aids
+  private readonly HINT_KEY = 'loto_hint';
+  hintEnabled = signal(localStorage.getItem('loto_hint') !== 'false');
+  toastMessage = signal<string | null>(null);
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  showResetDialog = signal(false);
+
+  // Ticket check dialog for owner
+  showVerifyDialog = signal(false);
 
   // Room state
   room = signal<RoomData | null>(null);
@@ -1422,16 +1109,17 @@ export class RoomComponent implements OnInit, OnDestroy {
   penalizedPlayersSet = signal<Set<number>>(new Set());
   markedCells = signal<Set<string>>(new Set());
   winHighlightCells = signal<Set<string>>(new Set());
-  soundEnabled = signal(true);
-  bgMusicMuted = signal(false);
+  soundEnabled = signal(this.audioService.isEnabled());
+  bgMusicMuted = this.youtubePlayerService.muted;
   handsFreeMode = signal(false);
-  audioSuspended = signal(false);
+  audioSuspended = this.audioService.blocked;
   private readonly HANDS_FREE_KEY = 'loto_hands_free_mode';
 
   // Near-win (đang đợi) state: userId -> nearWinCount
   nearWinPlayers = signal<Map<number, number>>(new Map());
-  nearWinToasts = signal<{ id: number; displayName: string; avatarUrl: string | null; nearWinCount: number }[]>([]);
+  nearWinToasts = signal<{ id: number; userId: number; displayName: string; avatarUrl: string | null; nearWinCount: number }[]>([]);
   private nearWinToastId = 0;
+  private announcedWaiting = new Set<number>();
 
   // Kinh / Winner state (multi-claim)
   kinhClaimantUserIds = signal<number[]>([]);
@@ -1511,6 +1199,108 @@ export class RoomComponent implements OnInit, OnDestroy {
     return player?.isReady ?? false;
   });
 
+  showCallerStage = computed(() => {
+    const status = this.gameStatus();
+    return !!this.sessionId() && status !== 'preparing' && status !== 'finished';
+  });
+
+  /** Everyone in the room with how many numbers they are waiting for. */
+  playerChips = computed(() => {
+    const waiting = this.nearWinPlayers();
+    const me = this.currentUserId();
+    return this.playersWithSheetCounts().map((p) => ({
+      ...p,
+      me: p.userId === me,
+      waiting: waiting.get(p.userId) ?? 0,
+    }));
+  });
+
+  waitingList = computed(() => [...this.playerChips()].sort((a, b) => b.waiting - a.waiting));
+
+  readyCount = computed(() => {
+    const others = this.players().filter((p) => p.userId !== this.room()?.ownerId);
+    return { ready: others.filter((p) => p.isReady).length, total: others.length };
+  });
+
+  /** Where each number I am waiting for sits, e.g. "59 ở tờ 1 · 84 ở tờ 3". */
+  waitingDetail = computed(() =>
+    this.waitingNumbers()
+      .map((n) => {
+        const sheets = this.mySheets()
+          .filter((s) => s.tickets.some((t) => t.rows.some((row) => row.includes(n))))
+          .map((s) => s.sheetNumber);
+        return sheets.length ? `${n} ở tờ ${sheets.join(', ')}` : '';
+      })
+      .filter(Boolean)
+      .join(' · '),
+  );
+
+  showHistoryStrip = computed(
+    () => !!this.sessionId() && !this.showCallerStage() && this.calledNumbers().length > 0,
+  );
+
+  showHostCall = computed(
+    () =>
+      this.isOwner() &&
+      this.myTickets().length > 0 &&
+      this.gameStatus() === 'active' &&
+      this.room()?.callMode === 'manual',
+  );
+
+  /** Numbers not yet called that would complete one of my lines, given what I have ticked. */
+  waitingNumbers = computed(() => {
+    const room = this.room();
+    if (!room || this.isPenalized() || this.gameStatus() === 'preparing') return [];
+    const marked = this.markedCells();
+    const tickets = this.myTickets() as SharedTicketData[];
+    const markedByTicket = new Map<number, Set<number>>();
+    for (const ticket of tickets) {
+      const numbers = new Set<number>();
+      ticket.rows.forEach((row, r) =>
+        row.forEach((num, c) => {
+          if (num && marked.has(`${ticket.id}:${r}:${c}`)) numbers.add(num);
+        }),
+      );
+      markedByTicket.set(ticket.id, numbers);
+    }
+    return getWaitingNumbers(tickets, new Set(this.calledNumbers()), markedByTicket, {
+      horizontal: room.winHorizontal,
+      vertical: room.winVertical,
+      diagonal: room.winDiagonal,
+    });
+  });
+
+  /** Called numbers on my tickets that I have not ticked yet. */
+  missedCount = computed(() => {
+    const called = new Set(this.calledNumbers());
+    const marked = this.markedCells();
+    let missed = 0;
+    for (const ticket of this.myTickets()) {
+      ticket.rows.forEach((row, r) =>
+        row.forEach((num, c) => {
+          if (num && called.has(num) && !marked.has(`${ticket.id}:${r}:${c}`)) missed++;
+        }),
+      );
+    }
+    return missed;
+  });
+
+  freeSheetCount = computed(
+    () => this.availableSheets().filter((s) => !this.takenSheets().has(s.id)).length,
+  );
+
+  prepTitle = computed(() => {
+    if (this.mySheets().length === 0) return 'Chọn tờ để vào ván';
+    if (this.isOwner()) return 'Đủ người thì bấm Bắt Đầu';
+    return this.isCurrentUserReady() ? 'Đã sẵn sàng!' : 'Có vé rồi, bấm Sẵn Sàng';
+  });
+
+  prepHint = computed(() => {
+    if (this.mySheets().length === 0) return 'Bấm một tờ để xem số, hoặc để máy chọn giúp.';
+    if (this.isOwner()) return `${this.takenSheets().size} tờ đã có người mua.`;
+    return 'Đợi chủ phòng bắt đầu ván.';
+  });
+
   // Group my tickets into sheets for display
   mySheets = computed(() => {
     const tickets = this.myTickets();
@@ -1538,6 +1328,32 @@ export class RoomComponent implements OnInit, OnDestroy {
 
   constructor() {
     afterNextRender(() => this.updateMaxColumns());
+    // Keep the screen on during a round
+    effect(() => {
+      if (this.showCallerStage()) this.acquireWakeLock();
+      else this.releaseWakeLock();
+    });
+  }
+
+  private async acquireWakeLock(): Promise<void> {
+    if (this.wakeLockPending || (this.wakeLock && !this.wakeLock.released)) return;
+    const api = (navigator as any).wakeLock;
+    if (!api) return;
+    this.wakeLockPending = true;
+    try {
+      const lock = await api.request('screen');
+      if (this.destroyed || !this.showCallerStage()) await lock.release();
+      else this.wakeLock = lock;
+    } catch {
+      // Refused (battery saver, hidden tab): the game works without it
+    } finally {
+      this.wakeLockPending = false;
+    }
+  }
+
+  private releaseWakeLock(): void {
+    this.wakeLock?.release().catch(() => {});
+    this.wakeLock = null;
   }
 
   ngOnInit() {
@@ -1546,54 +1362,68 @@ export class RoomComponent implements OnInit, OnDestroy {
 
     const roomCode = this.route.snapshot.paramMap.get('code');
 
-    // Wait for socket to connect before joining room (initial connection)
-    // This fixes the issue where emit('room:join') is called before socket is connected
-    if (roomCode) {
-      this.socketService.connectionState
-        .pipe(
-          filter((state) => state === 'connected'),
-          take(1), // Only handle initial connection, not reconnects
-          takeUntil(this.destroy$),
-        )
-        .subscribe(() => {
-          console.log('Socket connected — joining room:', roomCode);
-          this.checkAndJoinRoom(roomCode);
-        });
-    }
-
-    // Auto-rejoin room after reconnect (handles reconnection after disconnect)
-    this.socketService.onReconnected$
-      .pipe(takeUntil(this.destroy$))
-      .subscribe(() => {
-        const code = this.room()?.roomCode || this.route.snapshot.paramMap.get('code');
-        if (code) {
-          console.log('Reconnected — rejoining room:', code);
-          this.socketService.emit('room:join', { roomCode: code });
+    // One join per connection: covers the first connect and every reconnect
+    this.socketService.connectionState
+      .pipe(distinctUntilChanged(), takeUntil(this.destroy$))
+      .subscribe((state) => {
+        if (state !== 'connected') {
+          this.setSynced(false);
+          return;
         }
+        this.setSynced(false);
+        const code = this.room()?.roomCode || roomCode;
+        if (code) this.checkAndJoinRoom(code);
       });
 
-    // Track audio suspended state (after sleep/background)
+    // The browser drops the wake lock when the page is hidden
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.onVisibilityChange);
     }
   }
 
   private onVisibilityChange = () => {
-    if (document.visibilityState === 'visible') {
-      // Check if audio is suspended after returning from background
-      this.audioSuspended.set(this.audioService.isSuspended());
+    if (document.visibilityState === 'visible' && this.showCallerStage()) {
+      this.acquireWakeLock();
     }
   };
 
+  private setSynced(synced: boolean) {
+    this.synced.set(synced);
+    this.chatService.ready.set(synced);
+  }
+
+  /** Route guard: browser Back asks first, and only a confirmed leave tells the server. */
+  canLeave(): boolean | Promise<boolean> {
+    if (
+      this.leaving ||
+      !this.room() ||
+      !this.authService.isLoggedIn() ||
+      this.showRoomNotFoundPopup() ||
+      this.showRoomErrorPopup()
+    ) {
+      return true;
+    }
+    this.answerLeave(false);
+    if (this.isGameInProgress()) {
+      this.showToast('Đang giữa ván, chưa rời phòng được.');
+      return false;
+    }
+    this.showLeaveDialog.set(true);
+    return new Promise((resolve) => (this.leaveResolver = resolve));
+  }
+
+  private answerLeave(leave: boolean) {
+    this.leaveResolver?.(leave);
+    this.leaveResolver = null;
+  }
+
   ngOnDestroy() {
+    this.destroyed = true;
     this.destroy$.next();
     this.destroy$.complete();
+    this.releaseWakeLock();
     this.stopBackgroundMusic();
     this.chatService.leaveRoom();
-    const room = this.room();
-    if (room) {
-      this.socketService.emit('room:leave', { roomId: room.id });
-    }
     // Clean up visibility listener
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onVisibilityChange);
@@ -1625,6 +1455,11 @@ export class RoomComponent implements OnInit, OnDestroy {
     }
   }
 
+  goLobby() {
+    this.leaving = true;
+    this.router.navigate(['/lobby']);
+  }
+
   private checkAndJoinRoom(roomCode: string) {
     // Try to join directly - backend will check if password is needed
     // If user is owner, they'll be allowed in without password
@@ -1648,13 +1483,13 @@ export class RoomComponent implements OnInit, OnDestroy {
     this.pendingRoomCode = null;
     this.roomPassword = '';
     this.passwordError.set(null);
-    this.router.navigate(['/lobby']);
+    this.goLobby();
   }
 
   private setupSocketListeners() {
     // Room joined
     this.socketService
-      .on<{ room: RoomData; players: Player[]; sheets: SheetInfo[]; session?: { id: number; status: string; calledNumbers: number[] }; purchasedSheets?: Record<string, number>; markedCells?: string[]; chatHistory?: Array<{ id: string; senderId: number; senderName: string; senderAvatar: string | null; content: string; timestamp: Date; type: 'text' | 'system' }> }>('room:joined')
+      .on<{ room: RoomData; players: Player[]; sheets: SheetInfo[]; session?: { id: number; status: string; calledNumbers: number[]; penalizedUserIds?: number[]; autoCallEnabled?: boolean }; purchasedSheets?: Record<string, number>; markedCells?: string[]; nearWins?: Record<string, number>; chatHistory?: Array<{ id: string; senderId: number; senderName: string; senderAvatar: string | null; content: string; timestamp: Date; type: 'text' | 'system' }> }>('room:joined')
       .pipe(takeUntil(this.destroy$))
       .subscribe((data) => {
         // Close password dialog on successful join
@@ -1673,6 +1508,14 @@ export class RoomComponent implements OnInit, OnDestroy {
           this.chatService.loadHistory(data.chatHistory);
         }
 
+        // Drop results left over from before a disconnect (keep them only for the same finished game)
+        if (!(data.session?.status === 'finished' && data.session.id === this.sessionId())) {
+          this.dismissWinner();
+          this.paymentAmount.set(null);
+        }
+        this.winHighlightCells.set(new Set());
+        this.highlightCalledNumber.set(null);
+
         // Restore hands-free mode preference if room allows it
         if (data.room.allowHandsFree) {
           this.handsFreeMode.set(this.getHandsFreePreference());
@@ -1686,37 +1529,53 @@ export class RoomComponent implements OnInit, OnDestroy {
           this.audioService.preloadVoicePack(data.room.callVoice as any);
         }
 
-        if (data.purchasedSheets) {
-          const map = new Map<number, number>();
-          for (const [k, v] of Object.entries(data.purchasedSheets)) {
-            map.set(Number(k), v);
-          }
-          this.takenSheets.set(map);
-          this.extractMyTickets(data.sheets, map);
+        const map = new Map<number, number>();
+        for (const [k, v] of Object.entries(data.purchasedSheets ?? {})) {
+          map.set(Number(k), v);
         }
+        this.takenSheets.set(map);
+        this.extractMyTickets(data.sheets, map);
+
+        // Who is already waiting; they were announced before this (re)join
+        const nearWins = new Map(
+          Object.entries(data.nearWins ?? {})
+            .map(([id, count]) => [Number(id), count] as [number, number])
+            .filter(([, count]) => count > 0),
+        );
+        this.nearWinPlayers.set(nearWins);
+        this.announcedWaiting = new Set(nearWins.keys());
 
         // Clear stale kinh/challenge state on (re)join
         this.kinhClaimantUserIds.set([]);
         this.kinhClaims.set([]);
         this.verifyClaims.set([]);
-        this.showKinhAlert.set(false);
+        this.showVerifyDialog.set(false);
         this.challengeActive.set(false);
         this.challengeCards.set([]);
         this.challengeParticipants.set([]);
         this.challengeMyPick.set(null);
         this.challengeResult.set(null);
 
-        if (data.session) {
+        this.lastCalledNumber.set(data.session?.calledNumbers?.at(-1) ?? null);
+        if (!data.session) {
+          this.sessionId.set(null);
+          this.gameStatus.set('preparing');
+          this.calledNumbers.set([]);
+          this.autoCallEnabled.set(false);
+          this.isPenalized.set(false);
+          this.penalizedPlayersSet.set(new Set());
+        } else {
           this.sessionId.set(data.session.id);
           this.gameStatus.set(data.session.status);
+          const penalized = data.session.penalizedUserIds ?? [];
+          this.penalizedPlayersSet.set(new Set(penalized));
+          this.isPenalized.set(penalized.includes(this.currentUserId()!));
           this.calledNumbers.set(data.session.calledNumbers || []);
-          if (data.session.calledNumbers?.length) {
-            this.lastCalledNumber.set(data.session.calledNumbers[data.session.calledNumbers.length - 1]);
-          }
           // Sync auto-call checkbox when rejoining active game
-          if (data.session.status === 'active' && data.room.callMode === 'auto') {
-            this.autoCallEnabled.set(true);
-          }
+          this.autoCallEnabled.set(
+            data.session.autoCallEnabled ??
+              (data.session.status === 'active' && data.room.callMode === 'auto'),
+          );
         }
 
         // Restore marked cells from server (for reconnection after sleep/refresh)
@@ -1726,6 +1585,9 @@ export class RoomComponent implements OnInit, OnDestroy {
         } else {
           this.markedCells.set(new Set());
         }
+
+        this.setSynced(true);
+        this.catchUpHandsFree();
 
         this.audioService.play('join');
 
@@ -1744,7 +1606,8 @@ export class RoomComponent implements OnInit, OnDestroy {
       .subscribe((data) => {
         this.players.update((p) => [
           ...p.filter(x => x.userId !== data.userId),
-          { userId: data.userId, displayName: data.displayName, avatarUrl: data.avatarUrl, isOnline: true, isReady: false, winCount: data.winCount ?? 0 },
+          // Someone coming back keeps their "ready" state
+          { userId: data.userId, displayName: data.displayName, avatarUrl: data.avatarUrl, isOnline: true, isReady: p.find(x => x.userId === data.userId)?.isReady ?? false, winCount: data.winCount ?? 0 },
         ]);
         this.audioService.play('join');
       });
@@ -1829,6 +1692,7 @@ export class RoomComponent implements OnInit, OnDestroy {
         this.lastCalledNumber.set(null);
         this.markedCells.set(new Set());
         this.nearWinPlayers.set(new Map());
+        this.announcedWaiting.clear();
         this.nearWinToasts.set([]);
         this.kinhClaimantUserIds.set([]);
         this.kinhClaims.set([]);
@@ -1889,12 +1753,13 @@ export class RoomComponent implements OnInit, OnDestroy {
         this.kinhClaims.set([]);
         this.verifyClaims.set([]);
         this.highlightCalledNumber.set(null);
-        this.showKinhAlert.set(false);
+        this.showVerifyDialog.set(false);
         this.challengeActive.set(false);
         this.challengeCards.set([]);
         this.challengeParticipants.set([]);
         this.challengeMyPick.set(null);
         this.challengeResult.set(null);
+        this.catchUpHandsFree();
       });
 
     // Kinh claims updated (multi-claim)
@@ -1927,10 +1792,10 @@ export class RoomComponent implements OnInit, OnDestroy {
           this.gameStatus.set('paused_for_kinh');
         }
 
-        // Show alert popup for owner
+        // Open the ticket check for the owner
         if (this.isOwner() && data.claims.length > 0) {
-          this.kinhAlertClaimants.set(data.claims.map(c => c.displayName));
-          this.showKinhAlert.set(true);
+          this.showControlsSheet.set(false);
+          this.showVerifyDialog.set(true);
           this.audioService.play('kinh');
         }
       });
@@ -1951,7 +1816,7 @@ export class RoomComponent implements OnInit, OnDestroy {
         this.gameStatus.set('finished');
         this.kinhClaims.set([]);
         this.kinhClaimantUserIds.set([]);
-        this.showKinhAlert.set(false);
+        this.showVerifyDialog.set(false);
         this.challengeActive.set(false);
         this.challengeResult.set(null);
         this.winnerInfo.set({
@@ -2014,22 +1879,26 @@ export class RoomComponent implements OnInit, OnDestroy {
       .on<{ userId: number; displayName: string; avatarUrl: string | null; nearWinCount: number }>('player:near-win')
       .pipe(takeUntil(this.destroy$))
       .subscribe((data) => {
-        const prevCount = this.nearWinPlayers().get(data.userId) || 0;
-        const newCount = data.nearWinCount || 1;
+        const newCount = data.nearWinCount;
 
         // Update nearWinPlayers map (userId -> count)
         this.nearWinPlayers.update((m) => {
           const newMap = new Map(m);
-          newMap.set(data.userId, newCount);
+          if (newCount > 0) newMap.set(data.userId, newCount);
+          else newMap.delete(data.userId);
           return newMap;
         });
 
-        // Show toast and play sound when count increases (new near-win lines detected)
-        if (newCount > prevCount) {
-          const toastId = ++this.nearWinToastId;
-          this.nearWinToasts.update((arr) => [...arr, { id: toastId, displayName: data.displayName, avatarUrl: data.avatarUrl, nearWinCount: newCount }]);
+        // Announce only the first time a player starts waiting in a round; later changes
+        // just update the badge, otherwise a full room would interrupt play constantly.
+        if (newCount > 0 && !this.announcedWaiting.has(data.userId)) {
+          this.announcedWaiting.add(data.userId);
           this.audioService.play('near-win');
-          setTimeout(() => this.nearWinToasts.update((arr) => arr.filter((t) => t.id !== toastId)), 3000);
+          // My own waiting banner already says it, so no full-screen alert over my sheet.
+          if (data.userId === this.currentUserId() && this.waitingNumbers().length > 0) return;
+          const toastId = ++this.nearWinToastId;
+          this.nearWinToasts.update((arr) => [...arr, { id: toastId, userId: data.userId, displayName: data.displayName, avatarUrl: data.avatarUrl, nearWinCount: newCount }]);
+          setTimeout(() => this.nearWinToasts.update((arr) => arr.filter((t) => t.id !== toastId)), 2000);
         }
       });
 
@@ -2045,6 +1914,7 @@ export class RoomComponent implements OnInit, OnDestroy {
         this.isPenalized.set(false);
         this.penalizedPlayersSet.set(new Set());
         this.nearWinPlayers.set(new Map());
+        this.announcedWaiting.clear();
         this.nearWinToasts.set([]);
         this.winnerInfo.set(null);
         this.paymentAmount.set(null);
@@ -2055,6 +1925,8 @@ export class RoomComponent implements OnInit, OnDestroy {
         this.kinhClaimantUserIds.set([]);
         this.kinhClaims.set([]);
         this.verifyClaims.set([]);
+        this.showVerifyDialog.set(false);
+        this.showResetDialog.set(false);
         this.highlightCalledNumber.set(null);
         this.autoCallEnabled.set(false);
         this.challengeActive.set(false);
@@ -2122,6 +1994,8 @@ export class RoomComponent implements OnInit, OnDestroy {
       .on<{ reason: string }>('room:dissolved')
       .pipe(takeUntil(this.destroy$))
       .subscribe((data) => {
+        this.leaving = true;
+        this.answerLeave(false);
         alert(data.reason);
         this.router.navigate(['/lobby']);
       });
@@ -2133,9 +2007,8 @@ export class RoomComponent implements OnInit, OnDestroy {
       .subscribe((data) => {
         console.error('Socket error:', data.message);
 
-        // Handle room not found error
-        if (data.message.toLowerCase().includes('room not found') ||
-            data.message.toLowerCase().includes('not found')) {
+        // Handle room not found error ("Game session not found" is not a missing room)
+        if (data.message.toLowerCase().includes('room not found')) {
           this.showRoomNotFoundPopup.set(true);
           return;
         }
@@ -2166,7 +2039,58 @@ export class RoomComponent implements OnInit, OnDestroy {
         }
 
         this.audioService.play('error');
+        // A failed join would otherwise leave the spinner up for good
+        if (!this.room()) {
+          this.showPasswordDialog.set(false);
+          this.roomErrorMessage.set(this.translateError(data.message));
+          this.showRoomErrorPopup.set(true);
+          return;
+        }
+        this.showToast(this.translateError(data.message));
       });
+  }
+
+  private translateError(message: string): string {
+    const known: Record<string, string> = {
+      'Sheet already purchased': 'Tờ này vừa có người mua, chọn tờ khác nhé.',
+      'Game is not active': 'Ván chưa chạy hoặc đã kết thúc.',
+      'You have already claimed': 'Bạn đã hô Kinh rồi, đợi chủ phòng soát vé.',
+      'You have been penalized and cannot claim': 'Bạn đang bị phạt, không hô Kinh được.',
+      'Room is full': 'Phòng đã đủ người.',
+      'Game session not found': 'Không tìm thấy ván chơi, chờ ván mới nhé.',
+    };
+    return known[message] ?? message;
+  }
+
+  private showToast(message: string) {
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.toastMessage.set(message);
+    this.toastTimer = setTimeout(() => this.toastMessage.set(null), 3000);
+  }
+
+  toggleHint() {
+    this.hintEnabled.update((v) => !v);
+    localStorage.setItem(this.HINT_KEY, String(this.hintEnabled()));
+  }
+
+  quickPick() {
+    const free = this.availableSheets().filter((s) => !this.takenSheets().has(s.id));
+    if (free.length === 0) return;
+    this.audioService.resumeFromUserInteraction();
+    this.purchaseSheet(free[Math.floor(Math.random() * free.length)]);
+  }
+
+  async copyInviteLink() {
+    const code = this.room()?.roomCode;
+    if (!code) return;
+    const link = `${location.origin}/room/${code}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      this.showToast('Đã chép link mời, dán cho bạn bè nhé!');
+    } catch {
+      // Clipboard is unavailable on plain http (LAN play): show the link to copy by hand.
+      window.prompt('Chép link này gửi bạn bè:', link);
+    }
   }
 
   private extractMyTickets(sheets: SheetInfo[], takenMap: Map<number, number>) {
@@ -2202,7 +2126,6 @@ export class RoomComponent implements OnInit, OnDestroy {
   onCellClicked(event: { ticketId: number; rowIndex: number; colIndex: number; number: number }) {
     // Resume AudioContext on user interaction (required after sleep/background)
     this.audioService.resumeFromUserInteraction();
-    this.audioSuspended.set(false);
 
     const sid = this.sessionId();
     if (!sid) return;
@@ -2241,7 +2164,8 @@ export class RoomComponent implements OnInit, OnDestroy {
 
   onKinhClaimed(event: { ticketId: number; winType: string; lineDetails: any }) {
     const sid = this.sessionId();
-    if (!sid) return;
+    // While disconnected the claim would be sent before we are back in the room and be dropped
+    if (!sid || !this.synced()) return;
     this.socketService.emit('kinh:claim', {
       sessionId: sid,
       ticketId: event.ticketId,
@@ -2259,7 +2183,7 @@ export class RoomComponent implements OnInit, OnDestroy {
 
   callNumber() {
     const sid = this.sessionId();
-    if (sid) {
+    if (sid && this.synced()) {
       this.socketService.emit('game:call-number', { sessionId: sid });
     }
   }
@@ -2315,6 +2239,17 @@ export class RoomComponent implements OnInit, OnDestroy {
   }
 
   resetGame() {
+    // Resetting mid-game throws the round away, so ask first.
+    if (this.showCallerStage()) {
+      this.showControlsSheet.set(false);
+      this.showResetDialog.set(true);
+      return;
+    }
+    this.confirmReset();
+  }
+
+  confirmReset() {
+    this.showResetDialog.set(false);
     const room = this.room();
     if (room) {
       this.socketService.emit('game:reset', { roomId: room.id });
@@ -2336,7 +2271,6 @@ export class RoomComponent implements OnInit, OnDestroy {
   toggleReady() {
     // Resume AudioContext on user interaction (required after sleep/background)
     this.audioService.resumeFromUserInteraction();
-    this.audioSuspended.set(false);
     const newReady = !this.isCurrentUserReady();
     this.socketService.emit('player:set-ready', { ready: newReady });
   }
@@ -2369,6 +2303,16 @@ export class RoomComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** Open the bottom sheet on the given tab; tapping the same button again closes it. */
+  openPlayerTab(tab: 'players' | 'chat') {
+    if (this.showPlayerSheet() && this.sheetList?.activeTab() === tab) {
+      this.closePlayerSheet();
+      return;
+    }
+    if (!this.showPlayerSheet()) this.openSheet('players');
+    this.sheetList?.switchTab(tab);
+  }
+
   closePlayerSheet() {
     this.showPlayerSheet.set(false);
     this.chatService.closePanel();
@@ -2378,8 +2322,9 @@ export class RoomComponent implements OnInit, OnDestroy {
    * Hands-free: auto-mark all cells matching the called number across all owned tickets.
    * After marking, check for a win and auto-claim KINH.
    */
-  private autoMarkNumber(calledNumber: number) {
+  private autoMarkNumber(...calledNumbers: number[]) {
     const sid = this.sessionId();
+    const wanted = new Set(calledNumbers);
     if (!sid) return;
 
     const tickets = this.myTickets();
@@ -2389,7 +2334,7 @@ export class RoomComponent implements OnInit, OnDestroy {
       for (let r = 0; r < ticket.rows.length; r++) {
         for (let c = 0; c < ticket.rows[r].length; c++) {
           const num = ticket.rows[r][c];
-          if (num !== calledNumber) continue;
+          if (num === null || !wanted.has(num)) continue;
 
           const key = `${ticket.id}:${r}:${c}`;
           if (this.markedCells().has(key)) continue;
@@ -2400,7 +2345,7 @@ export class RoomComponent implements OnInit, OnDestroy {
             ticketId: ticket.id,
             row: r,
             col: c,
-            number: calledNumber,
+            number: num,
           });
           this.markedCells.update((s) => {
             const newSet = new Set(s);
@@ -2418,6 +2363,12 @@ export class RoomComponent implements OnInit, OnDestroy {
 
     // After auto-marking, check for auto-KINH
     this.checkAutoKinh();
+  }
+
+  /** Hands-free: mark what was called while we were away, then claim if it wins. */
+  private catchUpHandsFree() {
+    if (!this.handsFreeMode() || !this.room()?.allowHandsFree || this.gameStatus() !== 'active') return;
+    this.autoMarkNumber(...this.calledNumbers());
   }
 
   /**
@@ -2521,20 +2472,6 @@ export class RoomComponent implements OnInit, OnDestroy {
     return winCells;
   }
 
-  dismissKinhAlert() {
-    this.showKinhAlert.set(false);
-  }
-
-  scrollToVerify() {
-    this.showKinhAlert.set(false);
-    setTimeout(() => {
-      const el = document.querySelector('.verify-ticket-section');
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    }, 100);
-  }
-
   showLeaveConfirm() {
     if (this.isGameInProgress()) return;
     this.showLeaveDialog.set(true);
@@ -2542,47 +2479,47 @@ export class RoomComponent implements OnInit, OnDestroy {
 
   cancelLeaveDialog() {
     this.showLeaveDialog.set(false);
+    this.answerLeave(false);
   }
 
   onRoomNotFoundOk() {
     this.showRoomNotFoundPopup.set(false);
-    this.router.navigate(['/lobby']);
+    this.goLobby();
   }
 
   onRoomErrorOk() {
     this.showRoomErrorPopup.set(false);
     this.roomErrorMessage.set('');
-    this.router.navigate(['/lobby']);
+    this.goLobby();
   }
 
   confirmLeaveRoom() {
+    // A round may have started while the dialog was open
+    if (this.isGameInProgress()) {
+      this.cancelLeaveDialog();
+      return;
+    }
     this.showLeaveDialog.set(false);
+    this.leaving = true;
     const room = this.room();
     if (room) {
       this.socketService.emit('room:leave', { roomId: room.id });
     }
-    this.router.navigate(['/lobby']);
-  }
-
-  leaveRoom() {
-    if (this.isGameInProgress()) return;
-    const room = this.room();
-    if (room) {
-      this.socketService.emit('room:leave', { roomId: room.id });
+    if (this.leaveResolver) {
+      this.answerLeave(true); // finish the Back navigation that asked
+    } else {
+      this.router.navigate(['/lobby']);
     }
-    this.router.navigate(['/lobby']);
   }
 
   toggleSound() {
     // Resume AudioContext on user interaction (required after sleep/background)
     this.audioService.resumeFromUserInteraction();
-    this.audioSuspended.set(false);
     this.soundEnabled.set(this.audioService.toggle());
   }
 
   resumeAudio() {
     this.audioService.resumeFromUserInteraction();
-    this.audioSuspended.set(false);
     // Play a small sound to confirm audio is working
     this.audioService.play('mark');
   }
@@ -2590,10 +2527,8 @@ export class RoomComponent implements OnInit, OnDestroy {
   toggleBgMusic() {
     if (this.bgMusicMuted()) {
       this.youtubePlayerService.unmute();
-      this.bgMusicMuted.set(false);
     } else {
       this.youtubePlayerService.mute();
-      this.bgMusicMuted.set(true);
     }
   }
 

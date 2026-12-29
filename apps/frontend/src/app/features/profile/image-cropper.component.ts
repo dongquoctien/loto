@@ -19,11 +19,14 @@ import { CommonModule } from '@angular/common';
       <div class="cropper-modal" (click)="$event.stopPropagation()">
         <div class="cropper-header">
           <div class="cropper-header-title">
-            <div></div>
-            <h3>{{ title }}</h3>
-            <button class="close-btn" (click)="cancel.emit()">&times;</button>
+            <div class="spacer"></div>
+            <h3 class="t-title">{{ title }}</h3>
+            <button type="button" class="close-btn" aria-label="Đóng" (click)="cancel.emit()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
           </div>
-          
         </div>
 
         <div class="cropper-body">
@@ -46,7 +49,7 @@ import { CommonModule } from '@angular/common';
           </div>
 
           <div class="zoom-controls">
-            <button class="zoom-btn" (click)="zoomOut()">−</button>
+            <button type="button" class="zoom-btn" aria-label="Thu nhỏ" (click)="zoomOut()">−</button>
             <input
               type="range"
               [min]="minScale * 100"
@@ -55,13 +58,13 @@ import { CommonModule } from '@angular/common';
               (input)="onZoomSlider($event)"
               class="zoom-slider"
             />
-            <button class="zoom-btn" (click)="zoomIn()">+</button>
+            <button type="button" class="zoom-btn" aria-label="Phóng to" (click)="zoomIn()">+</button>
           </div>
         </div>
 
         <div class="cropper-footer">
-          <button class="btn-cancel" (click)="cancel.emit()">Hủy</button>
-          <button class="btn-confirm" (click)="confirmCrop()">Xác Nhận</button>
+          <button type="button" class="t-btn ghost btn-cancel" (click)="cancel.emit()">Hủy</button>
+          <button type="button" class="t-btn btn-confirm" (click)="confirmCrop()">Xác Nhận</button>
         </div>
       </div>
     </div>
@@ -70,7 +73,7 @@ import { CommonModule } from '@angular/common';
     .cropper-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.7);
+      background: var(--overlay);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -82,22 +85,24 @@ import { CommonModule } from '@angular/common';
       to { opacity: 1; }
     }
     .cropper-modal {
-      background: white;
-      border-radius: 12px;
+      background: var(--card);
+      color: var(--ink);
+      border-top: 4px solid var(--gold);
+      border-radius: 22px;
       width: 90%;
       max-width: 420px;
       max-height: 90vh;
       overflow: hidden;
       display: flex;
       flex-direction: column;
-      box-shadow: 0 12px 28px rgba(0,0,0,0.3);
+      box-shadow: 0 12px 28px rgba(42, 26, 18, 0.3);
     }
     .cropper-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
       padding: 14px 20px;
-      border-bottom: 1px solid #DDDFE2;
+      border-bottom: 1px solid var(--line);
       flex-direction: column;
     }
     .cropper-header-title {
@@ -106,14 +111,14 @@ import { CommonModule } from '@angular/common';
       justify-content: space-between;
       width: 100%;
     }
-    .cropper-header h3 { margin: 0; font-size: 17px; color: #1C1E21; }
+    .cropper-header h3 { margin: 0; font-size: 18px; color: var(--red); text-align: center; }
+    .spacer { width: 44px; flex-shrink: 0; }
     .close-btn {
-      width: 32px; height: 32px; border-radius: 50%; border: none;
-      background: #E4E6EB; color: #606770; font-size: 20px;
-      cursor: pointer; display: flex; align-items: center;
-      justify-content: center; line-height: 1;
+      width: 44px; height: 44px; flex-shrink: 0; border-radius: 50%;
+      background: var(--paper); color: var(--ink);
+      display: flex; align-items: center; justify-content: center;
     }
-    .close-btn:hover { background: #D8DADF; }
+    .close-btn svg { width: 20px; height: 20px; }
 
     .cropper-body { padding: 16px; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 
@@ -121,7 +126,7 @@ import { CommonModule } from '@angular/common';
       position: relative;
       width: 100%;
       aspect-ratio: 1;
-      background: #1C1E21;
+      background: var(--ink);
       border-radius: 8px;
       overflow: hidden;
       cursor: grab;
@@ -140,7 +145,7 @@ import { CommonModule } from '@angular/common';
 
     .crop-frame {
       position: absolute;
-      border: 2px solid white;
+      border: 2px solid var(--gold);
       box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55);
       pointer-events: none;
       z-index: 1;
@@ -154,13 +159,13 @@ import { CommonModule } from '@angular/common';
       padding: 12px 0 0;
     }
     .zoom-btn {
-      width: 32px; height: 32px; border-radius: 50%;
-      border: 1px solid #DDDFE2; background: white;
-      font-size: 18px; cursor: pointer; display: flex;
+      width: 44px; height: 44px; flex-shrink: 0; border-radius: 50%;
+      border: 1px solid var(--line); background: var(--card);
+      font-size: 22px; display: flex;
       align-items: center; justify-content: center;
-      color: #606770; line-height: 1;
+      color: var(--ink); line-height: 1;
     }
-    .zoom-btn:hover { background: #F0F2F5; }
+    .zoom-btn:hover { background: var(--paper); }
     .zoom-slider {
       flex: 1;
       height: 4px;
@@ -170,28 +175,17 @@ import { CommonModule } from '@angular/common';
       display: flex;
       gap: 10px;
       padding: 14px 20px;
-      border-top: 1px solid #DDDFE2;
-      justify-content: flex-end;
+      border-top: 1px solid var(--line);
     }
-    .btn-cancel {
-      padding: 8px 20px; border: 1px solid #DDDFE2; background: white;
-      border-radius: 6px; font-size: 14px; cursor: pointer; color: #606770;
-      font-weight: 600;
-    }
-    .btn-cancel:hover { background: #F0F2F5; }
-    .btn-confirm {
-      padding: 8px 20px; border: none; background: #1877F2; color: white;
-      border-radius: 6px; font-size: 14px; cursor: pointer; font-weight: 600;
-    }
-    .btn-confirm:hover { background: #166FE5; }
+    .btn-cancel, .btn-confirm { flex: 1; }
 
-    @media (max-width: 768px) {
+    @media (max-width: 767px) {
       .cropper-overlay { align-items: flex-end; }
       .cropper-modal {
         width: 100%;
         max-width: none;
         max-height: 92vh;
-        border-radius: 16px 16px 0 0;
+        border-radius: 22px 22px 0 0;
         animation: slideUpCropper 0.3s ease-out;
       }
       @keyframes slideUpCropper {
@@ -202,16 +196,16 @@ import { CommonModule } from '@angular/common';
         padding: 12px 16px;
         position: sticky;
         top: 0;
-        background: white;
+        background: var(--card);
         z-index: 1;
-        border-radius: 16px 16px 0 0;
+        border-radius: 22px 22px 0 0;
       }
       .cropper-header::before {
         content: '';
         display: block;
         width: 36px;
         height: 4px;
-        background: #D8DADF;
+        background: var(--line);
         border-radius: 2px;
         margin: 0 auto 8px;
       }
@@ -219,11 +213,6 @@ import { CommonModule } from '@angular/common';
       .cropper-footer {
         padding: 12px 16px;
         padding-bottom: max(12px, env(safe-area-inset-bottom));
-      }
-      .btn-cancel, .btn-confirm {
-        flex: 1;
-        padding: 12px;
-        font-size: 15px;
       }
     }
   `],

@@ -27,12 +27,16 @@ interface ChallengeState {
   participantIds: number[];
   timeoutTimer: ReturnType<typeof setTimeout> | null;
   status: 'picking' | 'done';
+  endsAt: number;
+  /** The broadcast result, kept for clients that reconnect before the winner is announced */
+  result?: unknown;
 }
 
 interface InMemoryGameState {
   calledNumbers: number[];
   remainingNumbers: number[];
-  autoCallTimer: ReturnType<typeof setTimeout> | null;
+  /** Fixed at game start; null for rounds started before it was stored */
+  pricePerSheet: number | null;
   status: 'preparing' | 'active' | 'paused' | 'paused_for_kinh' | 'finished';
   purchasedSheets: Map<number, number>; // sheetId -> userId
   penalizedPlayers: Set<number>;
@@ -46,8 +50,8 @@ export class GameService {
   private gameStates = new Map<number, InMemoryGameState>();
   // Maps sessionId -> roomId for reverse lookups
   private sessionRoomMap = new Map<number, number>();
-  // Prevents concurrent session creation for the same room
-  private sessionCreationLocks = new Map<number, Promise<GameSessionEntity>>();
+  // Maps roomId -> its current (latest) session
+  private roomSessionMap = new Map<number, number>();
 
   constructor(
     @InjectRepository(GameSessionEntity)
@@ -85,14 +89,11 @@ export class GameService {
 
     const savedSession = await this.sessionRepository.save(session);
 
-    // Track session-room mapping
-    this.sessionRoomMap.set(savedSession.id, roomId);
-
     // Initialize in-memory state
-    this.gameStates.set(savedSession.id, {
+    this.setCurrentSession(roomId, savedSession.id, {
       calledNumbers: [],
       remainingNumbers: this.generateShuffledNumbers(),
-      autoCallTimer: null,
+      pricePerSheet: null,
       status: 'preparing',
       purchasedSheets: new Map(),
       penalizedPlayers: new Set(),
@@ -104,38 +105,17 @@ export class GameService {
   }
 
   /**
-   * Get the active session for a room, recover from DB, or create a new one.
-   * Uses a lock to prevent concurrent creation of duplicate sessions.
+   * Get the room's current session, recover it from DB, or create the first one.
+   * Callers serialise per room, so two joins cannot create two sessions.
    */
   async getOrCreateSessionForRoom(
     roomId: number,
   ): Promise<{ sessionId: number; state: InMemoryGameState }> {
-    // 1. Check in-memory first
-    const existing = this.findSessionForRoom(roomId);
-    if (existing) return existing;
+    const current = await this.recoverSessionForRoom(roomId);
+    if (current) return current;
 
-    // 2. Try recovering from DB
-    const recovered = await this.recoverSessionForRoom(roomId);
-    if (recovered) return recovered;
-
-    // 3. Create new session with lock to prevent duplicates
-    if (this.sessionCreationLocks.has(roomId)) {
-      // Another request is already creating a session — wait for it
-      await this.sessionCreationLocks.get(roomId);
-      // After waiting, the session should exist in memory
-      const created = this.findSessionForRoom(roomId);
-      if (created) return created;
-    }
-
-    const creationPromise = this.createSession(roomId);
-    this.sessionCreationLocks.set(roomId, creationPromise);
-
-    try {
-      const session = await creationPromise;
-      return { sessionId: session.id, state: this.getState(session.id) };
-    } finally {
-      this.sessionCreationLocks.delete(roomId);
-    }
+    const session = await this.createSession(roomId);
+    return { sessionId: session.id, state: this.getState(session.id) };
   }
 
   async purchaseSheet(
@@ -235,10 +215,11 @@ export class GameService {
     state.purchasedSheets.delete(sheetId);
   }
 
-  async startGame(sessionId: number): Promise<void> {
+  async startGame(sessionId: number, pricePerSheet: number): Promise<void> {
     const state = this.getState(sessionId);
     state.status = 'active';
-    await this.sessionRepository.update(sessionId, { status: 'active' });
+    state.pricePerSheet = pricePerSheet;
+    await this.sessionRepository.update(sessionId, { status: 'active', pricePerSheet });
   }
 
   async pauseGame(sessionId: number): Promise<void> {
@@ -264,13 +245,9 @@ export class GameService {
   }
 
   async resetGame(roomId: number): Promise<GameSessionEntity> {
-    // Clean up any existing active session for this room
-    const existing = this.findSessionForRoom(roomId);
-    if (existing) {
-      this.cleanupSession(existing.sessionId);
-    }
-
-    // Create a fresh session
+    // Only the newest session of a room is ever recovered, so the one being abandoned
+    // cannot come back
+    this.cleanupRoom(roomId);
     return this.createSession(roomId);
   }
 
@@ -310,9 +287,28 @@ export class GameService {
       throw new ForbiddenException('You have been penalized and cannot claim');
     }
 
+    // The draw only covers the claims it started with
+    if (state.challenge) {
+      throw new BadRequestException('Đang bốc thăm, không nhận thêm Kinh');
+    }
+
     // Prevent duplicate claims from same user
     if (state.kinhClaims.some((c) => c.userId === userId)) {
       throw new BadRequestException('You have already claimed');
+    }
+
+    // A claim must use one of the claimant's own tickets and a win type this room plays
+    if (!(await this.ownsTicket(sessionId, userId, ticketId))) {
+      throw new ForbiddenException('Vé này không phải của bạn');
+    }
+    const room = await this.roomService.findById(this.sessionRoomMap.get(sessionId)!);
+    const enabled: Record<string, boolean> = {
+      horizontal: room.winHorizontal,
+      vertical: room.winVertical,
+      diagonal: room.winDiagonal,
+    };
+    if (!enabled[winType]) {
+      throw new BadRequestException('Phòng này không tính kiểu thắng đó');
     }
 
     // Server-side pre-validation
@@ -362,7 +358,23 @@ export class GameService {
     return { preValidated, isFirstClaim, claimOrder };
   }
 
-  async approveKinhForUser(sessionId: number, winnerId: number): Promise<GameResultEntity> {
+  async ownsTicket(sessionId: number, userId: number, ticketId: number): Promise<boolean> {
+    const state = this.getState(sessionId);
+    for (const [sheetId, ownerId] of state.purchasedSheets) {
+      if (ownerId !== userId) continue;
+      const sheet = await this.ticketService.getSheetById(sheetId);
+      if ([sheet?.ticket1, sheet?.ticket2, sheet?.ticket3].some((t) => t?.id === ticketId)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async approveKinhForUser(
+    sessionId: number,
+    winnerId: number,
+    roomPrice: number,
+  ): Promise<GameResultEntity> {
     const state = this.getState(sessionId);
     const claim = state.kinhClaims.find((c) => c.userId === winnerId);
 
@@ -374,11 +386,6 @@ export class GameService {
     state.kinhClaims = [];
     this.clearChallengeTimer(sessionId);
     state.challenge = null;
-
-    if (state.autoCallTimer) {
-      clearInterval(state.autoCallTimer);
-      state.autoCallTimer = null;
-    }
 
     // Clear all persisted claims
     this.kinhClaimRepository.delete({ sessionId })
@@ -392,7 +399,11 @@ export class GameService {
       lineDetails: claim.lineDetails as unknown as Record<string, unknown>,
     });
 
-    await this.sessionRepository.update(sessionId, { status: 'finished' });
+    state.pricePerSheet ??= roomPrice;
+    await this.sessionRepository.update(sessionId, {
+      status: 'finished',
+      pricePerSheet: state.pricePerSheet,
+    });
 
     return result;
   }
@@ -429,8 +440,12 @@ export class GameService {
     return { remainingClaims: state.kinhClaims.length };
   }
 
-  startChallenge(sessionId: number): ChallengeState {
+  startChallenge(sessionId: number, timeoutSeconds: number): ChallengeState {
     const state = this.getState(sessionId);
+
+    if (state.challenge) {
+      throw new BadRequestException('Đã bốc thăm rồi');
+    }
 
     if (state.kinhClaims.length < 2) {
       throw new BadRequestException('Need at least 2 claims for a challenge');
@@ -453,6 +468,7 @@ export class GameService {
       participantIds: state.kinhClaims.map((c) => c.userId),
       timeoutTimer: null,
       status: 'picking',
+      endsAt: Date.now() + timeoutSeconds * 1000,
     };
 
     state.challenge = challenge;
@@ -486,7 +502,7 @@ export class GameService {
       }
     }
 
-    if (cardIndex < 0 || cardIndex >= challenge.cards.length) {
+    if (!Number.isInteger(cardIndex) || cardIndex < 0 || cardIndex >= challenge.cards.length) {
       throw new BadRequestException('Invalid card index');
     }
 
@@ -516,11 +532,13 @@ export class GameService {
     let winnerId = -1;
     let highestValue = -1;
 
+    const claimants = new Set(state.kinhClaims.map((c) => c.userId));
     for (const participantId of challenge.participantIds) {
       const pick = challenge.picks.get(participantId);
       if (pick) {
         picks.push({ userId: participantId, cardIndex: pick.cardIndex, value: pick.value });
-        if (pick.value > highestValue) {
+        // A claim rejected during the draw can no longer win it
+        if (claimants.has(participantId) && pick.value > highestValue) {
           highestValue = pick.value;
           winnerId = participantId;
         }
@@ -549,6 +567,34 @@ export class GameService {
     // Remove from DB
     this.kinhClaimRepository.delete({ sessionId, userId })
       .catch((err) => this.logger.error(`Failed to delete kinh claim for user ${userId}`, err.stack));
+  }
+
+  /** Drop a removed player's claim and draw entry; an emptied claim list resumes the round. */
+  async dropPlayerFromRound(
+    sessionId: number,
+    userId: number,
+  ): Promise<{ claimDropped: boolean; resumed: boolean; drawComplete: boolean }> {
+    const state = this.getState(sessionId);
+    const claimDropped = state.kinhClaims.some((c) => c.userId === userId);
+    this.removeClaimForUser(sessionId, userId);
+
+    const resumed = state.status === 'paused_for_kinh' && state.kinhClaims.length === 0;
+    if (resumed) {
+      state.status = 'active';
+      this.clearChallengeTimer(sessionId);
+      state.challenge = null;
+      await this.sessionRepository.update(sessionId, { status: 'active' });
+    }
+
+    let drawComplete = false;
+    const challenge = state.challenge;
+    if (challenge && challenge.status === 'picking' && challenge.participantIds.includes(userId)) {
+      challenge.participantIds = challenge.participantIds.filter((id) => id !== userId);
+      challenge.picks.delete(userId);
+      drawComplete = challenge.picks.size >= challenge.participantIds.length;
+    }
+
+    return { claimDropped, resumed, drawComplete };
   }
 
   calculatePayments(
@@ -589,31 +635,26 @@ export class GameService {
   getState(sessionId: number): InMemoryGameState {
     const state = this.gameStates.get(sessionId);
     if (!state) {
-      throw new BadRequestException('Game session not found');
+      // Avoid "not found": the client reads that as the room being gone
+      throw new BadRequestException('Ván này không còn hiệu lực, hãy tải lại phòng');
     }
     return state;
   }
 
   /**
-   * Recover an active game session from DB into in-memory state.
-   * Used when backend restarts or in-memory state is lost.
-   * Returns null if no active session found in DB for this room.
+   * The room's current session, loaded from DB into memory if needed (restart).
+   * Returns null if the room has never had one.
    */
   async recoverSessionForRoom(
     roomId: number,
   ): Promise<{ sessionId: number; state: InMemoryGameState } | null> {
     // Check if already in memory
-    const existing = this.findSessionForRoom(roomId);
+    const existing = this.getCurrentSession(roomId);
     if (existing) return existing;
 
-    // Look for non-finished session in DB
+    // Only the newest session counts: older unfinished ones were abandoned by a reset
     const session = await this.sessionRepository.findOne({
-      where: [
-        { roomId, status: 'preparing' },
-        { roomId, status: 'active' },
-        { roomId, status: 'paused' },
-        { roomId, status: 'paused_for_kinh' },
-      ],
+      where: { roomId },
       order: { id: 'DESC' },
     });
 
@@ -686,14 +727,14 @@ export class GameService {
         this.logger.warn(
           `Session ${session.id} was paused_for_kinh but no claims found in DB — resuming to active`,
         );
-        this.sessionRepository.update(session.id, { status: 'active' });
+        await this.sessionRepository.update(session.id, { status: 'active' });
       }
     }
 
     const state: InMemoryGameState = {
       calledNumbers,
       remainingNumbers,
-      autoCallTimer: null,
+      pricePerSheet: session.pricePerSheet,
       status: recoveredStatus,
       purchasedSheets,
       penalizedPlayers,
@@ -702,8 +743,7 @@ export class GameService {
     };
 
     // Store in memory
-    this.gameStates.set(session.id, state);
-    this.sessionRoomMap.set(session.id, roomId);
+    this.setCurrentSession(roomId, session.id, state);
 
     this.logger.log(
       `Recovered session ${session.id} for room ${roomId} from DB (status: ${recoveredStatus}, called: ${calledNumbers.length}, sheets: ${purchasedSheets.size})`,
@@ -786,27 +826,40 @@ export class GameService {
     return numbers;
   }
 
-  findSessionForRoom(
-    roomId: number,
-  ): { sessionId: number; state: InMemoryGameState } | null {
-    for (const [sessionId, mappedRoomId] of this.sessionRoomMap) {
-      if (mappedRoomId === roomId) {
-        const state = this.gameStates.get(sessionId);
-        if (state && state.status !== 'finished') {
-          return { sessionId, state };
-        }
-      }
-    }
-    return null;
+  private setCurrentSession(roomId: number, sessionId: number, state: InMemoryGameState): void {
+    this.cleanupRoom(roomId);
+    this.gameStates.set(sessionId, state);
+    this.sessionRoomMap.set(sessionId, roomId);
+    this.roomSessionMap.set(roomId, sessionId);
   }
 
-  cleanupSession(sessionId: number): void {
-    const state = this.gameStates.get(sessionId);
-    if (state?.autoCallTimer) {
-      clearInterval(state.autoCallTimer);
-    }
+  /** The room's latest session, finished or not */
+  getCurrentSession(roomId: number): { sessionId: number; state: InMemoryGameState } | null {
+    const sessionId = this.roomSessionMap.get(roomId);
+    const state = sessionId === undefined ? undefined : this.gameStates.get(sessionId);
+    return state ? { sessionId: sessionId!, state } : null;
+  }
+
+  /** The room's current session if it is not over */
+  findSessionForRoom(roomId: number): { sessionId: number; state: InMemoryGameState } | null {
+    const current = this.getCurrentSession(roomId);
+    return current && current.state.status !== 'finished' ? current : null;
+  }
+
+  isCurrentSession(sessionId: number, roomId: number): boolean {
+    return this.roomSessionMap.get(roomId) === sessionId;
+  }
+
+  getRoomId(sessionId: number): number | undefined {
+    return this.sessionRoomMap.get(sessionId);
+  }
+
+  cleanupRoom(roomId: number): void {
+    const sessionId = this.roomSessionMap.get(roomId);
+    if (sessionId === undefined) return;
     this.clearChallengeTimer(sessionId);
     this.gameStates.delete(sessionId);
     this.sessionRoomMap.delete(sessionId);
+    this.roomSessionMap.delete(roomId);
   }
 }

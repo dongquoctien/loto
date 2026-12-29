@@ -2,7 +2,7 @@ import { Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { PersonalReport, RoomReport } from '@loto/shared';
 import { environment } from '../../../environments/environment';
-import { catchError, of, tap } from 'rxjs';
+import { catchError, of, Subscription, tap } from 'rxjs';
 
 @Injectable({ providedIn: 'root' })
 export class ReportService {
@@ -16,13 +16,17 @@ export class ReportService {
   readonly loading = this.loadingSignal.asReadonly();
   readonly error = this.errorSignal.asReadonly();
 
+  private personalRequest?: Subscription;
+  private roomRequest?: Subscription;
+
   constructor(private http: HttpClient) {}
 
   loadPersonalReport(roomCode: string): void {
     this.loadingSignal.set(true);
     this.errorSignal.set(null);
 
-    this.http
+    this.personalRequest?.unsubscribe();
+    this.personalRequest = this.http
       .get<PersonalReport>(`${environment.apiUrl}/rooms/${roomCode}/report/personal`)
       .pipe(
         tap((report) => {
@@ -42,7 +46,8 @@ export class ReportService {
     this.loadingSignal.set(true);
     this.errorSignal.set(null);
 
-    this.http
+    this.roomRequest?.unsubscribe();
+    this.roomRequest = this.http
       .get<RoomReport>(`${environment.apiUrl}/rooms/${roomCode}/report/room`)
       .pipe(
         tap((report) => {
@@ -59,6 +64,8 @@ export class ReportService {
   }
 
   loadAllReports(roomCode: string): void {
+    // Never show the previous room's money while the new figures load
+    this.clearReports();
     this.loadPersonalReport(roomCode);
     this.loadRoomReport(roomCode);
   }

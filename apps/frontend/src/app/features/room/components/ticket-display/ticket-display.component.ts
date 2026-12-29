@@ -14,15 +14,15 @@ interface MarkedCellKey {
   colIndex: number;
 }
 
-const COLOR_HEX: Record<string, { bg: string; border: string; header: string }> = {
-  orange: { bg: '#FFF3E0', border: '#FF8C00', header: '#FF8C00' },
-  yellow: { bg: '#FFFDE7', border: '#DAA520', header: '#DAA520' },
-  purple: { bg: '#F3E5F5', border: '#7B68EE', header: '#7B68EE' },
-  pink: { bg: '#FCE4EC', border: '#FF69B4', header: '#FF69B4' },
-  blue: { bg: '#E3F2FD', border: '#4169E1', header: '#4169E1' },
-  green: { bg: '#E8F5E9', border: '#3CB371', header: '#3CB371' },
-  lime: { bg: '#F1F8E9', border: '#9ACD32', header: '#9ACD32' },
-  red: { bg: '#FFEBEE', border: '#DC143C', header: '#DC143C' },
+const COLOR_HEX: Record<string, string> = {
+  orange: '#c75b12',
+  yellow: '#8a6d00',
+  purple: '#6a4c93',
+  pink: '#b83273',
+  blue: '#2b55b5',
+  green: '#1f5d3a',
+  lime: '#4f6b14',
+  red: '#9e1b16',
 };
 
 @Component({
@@ -30,11 +30,10 @@ const COLOR_HEX: Record<string, { bg: string; border: string; header: string }> 
   standalone: true,
   imports: [CommonModule],
   template: `
-    <div class="ticket"
-         [style.border-color]="colorInfo.border"
-         [style.background-color]="colorInfo.bg">
-      <div class="ticket-header" [style.background-color]="colorInfo.header">
-        <span class="ticket-number">Vé #{{ ticket.ticketNumber }}</span>
+    <div class="ticket" [style.--c]="color">
+      <div class="ticket-header">
+        <span>LÔ TÔ TẾT</span>
+        <span>VÉ {{ ticket.ticketNumber }}</span>
       </div>
       <table class="ticket-grid">
         @for (row of ticket.rows; track rowIdx; let rowIdx = $index) {
@@ -49,9 +48,6 @@ const COLOR_HEX: Record<string, { bg: string; border: string; header: string }> 
                   (click)="onCellClick(rowIdx, colIdx, cell)">
                 @if (cell !== null) {
                   <span class="cell-number">{{ cell }}</span>
-                  @if (isCellMarked(rowIdx, colIdx)) {
-                    <span class="mark-indicator">✓</span>
-                  }
                 }
               </td>
             }
@@ -62,76 +58,52 @@ const COLOR_HEX: Record<string, { bg: string; border: string; header: string }> 
   `,
   styles: [`
     .ticket {
-      border: 3px solid;
-      border-radius: 12px;
-      overflow: hidden;
       margin-bottom: 12px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
-      transition: transform 0.2s;
+      overflow: hidden;
+      background: var(--card);
+      border: 3px solid var(--c);
+      border-radius: 10px;
     }
-    .ticket:hover { transform: translateY(-2px); }
     .ticket-header {
-      color: white;
-      padding: 6px 12px;
-      font-weight: 700;
-      font-size: 13px;
       display: flex;
       justify-content: space-between;
-      align-items: center;
-    }
-    .ticket-grid {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-    }
-    .ticket-cell {
-      width: 11.11%;
-      height: 44px;
-      text-align: center;
-      vertical-align: middle;
-      border: 1px solid rgba(0,0,0,0.1);
-      cursor: pointer;
-      position: relative;
-      transition: all 0.15s;
-      user-select: none;
-    }
-    .ticket-cell.empty {
-      background: rgba(0,0,0,0.03);
-      cursor: default;
-    }
-    .ticket-cell.has-number:hover {
-      background: rgba(0,0,0,0.08);
-    }
-    .ticket-cell.called {
-      background: rgba(24, 119, 242, 0.15);
-    }
-    .ticket-cell.marked {
-      background: #1877F2 !important;
-      color: white;
-    }
-    .ticket-cell.marked .cell-number {
-      color: white;
+      padding: 4px 10px;
+      background: var(--c);
+      color: var(--card);
+      font-family: var(--font-num);
+      font-size: 16px;
       font-weight: 700;
     }
-    .ticket-cell.highlight-win {
-      background: #FFD700 !important;
-      animation: winPulse 0.8s infinite alternate;
+    .ticket-grid { width: 100%; table-layout: fixed; border-collapse: collapse; }
+    .ticket-cell {
+      height: 44px;
+      padding: 0;
+      text-align: center;
+      vertical-align: middle;
+      border: 1px solid var(--line);
+      cursor: pointer;
+      user-select: none;
     }
-    @keyframes winPulse {
-      from { box-shadow: inset 0 0 0 2px #FFD700; }
-      to { box-shadow: inset 0 0 0 4px #FF6B00; }
-    }
+    .ticket-cell.empty { background: color-mix(in srgb, var(--c) 14%, var(--card)); cursor: default; }
     .cell-number {
-      font-size: 16px;
-      font-weight: 600;
-      color: #333;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      max-width: 34px;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      font-family: var(--font-num);
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--ink);
     }
-    .mark-indicator {
-      position: absolute;
-      top: 2px;
-      right: 3px;
-      font-size: 10px;
-      color: white;
+    .ticket-cell.called { background: var(--gold-soft); }
+    .ticket-cell.marked .cell-number { background: var(--red); color: var(--card); }
+    .ticket-cell.highlight-win { background: var(--gold); animation: winPulse 0.8s infinite alternate; }
+    @keyframes winPulse {
+      from { box-shadow: inset 0 0 0 1px var(--red); }
+      to { box-shadow: inset 0 0 0 3px var(--red); }
     }
   `],
 })
@@ -145,7 +117,7 @@ export class TicketDisplayComponent {
   @Output() cellClicked = new EventEmitter<{ ticketId: number; rowIndex: number; colIndex: number; number: number }>();
   @Output() numberLookup = new EventEmitter<number>();
 
-  get colorInfo() {
+  get color() {
     return COLOR_HEX[this.ticket.colorGroup] || COLOR_HEX['blue'];
   }
 

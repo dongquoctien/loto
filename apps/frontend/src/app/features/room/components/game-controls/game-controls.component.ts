@@ -9,22 +9,22 @@ import { KinhVerifyClaimItem } from '@loto/shared';
   imports: [CommonModule, FormsModule],
   template: `
     <div class="controls-panel">
-      <h3>Điều Khiển (Chủ Phòng)</h3>
+      <h3 class="t-title">Điều khiển (chủ phòng)</h3>
 
       @switch (gameStatus) {
         @case ('preparing') {
           <div class="control-group">
             <p class="hint">Đợi người chơi mua tờ rồi bấm bắt đầu.</p>
-            <button class="btn btn-start" (click)="startGame.emit()">
-              Bắt Đầu Game
+            <button type="button" class="t-btn btn-start" (click)="startGame.emit()">
+              Bắt đầu ván
             </button>
           </div>
         }
         @case ('active') {
           <div class="control-group">
             @if (callMode === 'manual') {
-              <button class="btn btn-call" (click)="callNumber.emit()">
-                Kêu Số Tiếp
+              <button type="button" class="t-btn gold" (click)="callNumber.emit()">
+                Kêu số tiếp
               </button>
             }
             <div class="auto-call-toggle">
@@ -32,15 +32,15 @@ import { KinhVerifyClaimItem } from '@loto/shared';
                 <input type="checkbox"
                        [checked]="autoCallEnabled"
                        (change)="toggleAutoCall.emit(!autoCallEnabled)" />
-                Auto kêu số ({{ autoCallInterval }}s)
+                Tự động kêu số ({{ autoCallInterval }}s)
               </label>
             </div>
             <div class="action-buttons">
-              <button class="btn btn-pause" (click)="pauseGame.emit()">
-                Tạm Dừng
+              <button type="button" class="t-btn outline grow" (click)="pauseGame.emit()">
+                Tạm dừng
               </button>
-              <button class="btn btn-reset-inline" (click)="resetGame.emit()">
-                Làm Mới
+              <button type="button" class="t-btn ghost grow" (click)="resetGame.emit()">
+                Làm mới
               </button>
             </div>
           </div>
@@ -48,14 +48,14 @@ import { KinhVerifyClaimItem } from '@loto/shared';
         @case ('paused') {
           <div class="control-group">
             <div class="alert-box paused-box">
-              Game đang tạm dừng.
+              Ván đang tạm dừng.
             </div>
             <div class="action-buttons">
-              <button class="btn btn-resume" (click)="resumeGame.emit()">
-                Tiếp Tục
+              <button type="button" class="t-btn green grow" (click)="resumeGame.emit()">
+                Tiếp tục
               </button>
-              <button class="btn btn-reset-inline" (click)="resetGame.emit()">
-                Làm Mới
+              <button type="button" class="t-btn ghost grow" (click)="resetGame.emit()">
+                Làm mới
               </button>
             </div>
           </div>
@@ -72,17 +72,17 @@ import { KinhVerifyClaimItem } from '@loto/shared';
                   <span class="claim-verify-name">{{ claim.displayName }}</span>
                   <span class="claim-verify-type">{{ getWinTypeLabel(claim.winType) }}</span>
                   @if (claim.preValidated) {
-                    <span class="pre-validated valid">&#10003;</span>
+                    <svg class="pre-validated valid" viewBox="0 0 24 24" role="img" aria-label="Hệ thống: vé đúng"><path d="M4 12.5 9.5 18 20 6"/></svg>
                   } @else {
-                    <span class="pre-validated invalid">&#10007;</span>
+                    <svg class="pre-validated invalid" viewBox="0 0 24 24" role="img" aria-label="Hệ thống: vé sai"><path d="M6 6l12 12M18 6 6 18"/></svg>
                   }
                 </div>
                 @if (kinhClaims.length < 2) {
                   <div class="claim-verify-actions">
-                    <button class="btn btn-approve" (click)="approveKinh.emit(claim.userId)">
+                    <button type="button" class="t-btn green grow" (click)="approveKinh.emit(claim.userId)">
                       Vé đúng
                     </button>
-                    <button class="btn btn-reject" (click)="rejectKinh.emit(claim.userId)">
+                    <button type="button" class="t-btn outline grow" (click)="rejectKinh.emit(claim.userId)">
                       Vé sai
                     </button>
                   </div>
@@ -91,8 +91,8 @@ import { KinhVerifyClaimItem } from '@loto/shared';
             }
 
             @if (kinhClaims.length >= 2) {
-              <button class="btn btn-challenge" (click)="startChallenge.emit()">
-                Thử Thách
+              <button type="button" class="t-btn" (click)="startChallenge.emit()">
+                Thử thách
               </button>
             }
           </div>
@@ -100,8 +100,8 @@ import { KinhVerifyClaimItem } from '@loto/shared';
         @case ('finished') {
           <div class="control-group">
             <p class="hint">Ván đã kết thúc. Bắt đầu ván mới?</p>
-            <button class="btn btn-reset" (click)="resetGame.emit()">
-              Ván Mới
+            <button type="button" class="t-btn" (click)="resetGame.emit()">
+              Ván mới
             </button>
           </div>
         }
@@ -109,113 +109,37 @@ import { KinhVerifyClaimItem } from '@loto/shared';
     </div>
   `,
   styles: [`
+    :host { display: block; }
     .controls-panel {
-      background: #242526;
-      padding: 16px;
-      border-radius: 8px;
-      // margin-top: 16px;
-      // border: 1px solid #3A3B3C;
+      padding: 14px;
+      background: var(--card);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-card);
     }
-    .controls-panel h3 {
-      margin: 0 0 12px;
-      font-size: 15px;
-      color: #E4E6EB;
-    }
-    .control-group {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .hint { color: #B0B3B8; font-size: 13px; margin: 0; }
-    .btn {
-      padding: 12px 15px;
-      border: none;
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 15px;
-      font-weight: 600;
-      transition: all 0.2s;
-      font-family: inherit;
-    }
-    .btn:hover { filter: brightness(1.1); }
-    .btn-start { background: #00A400; color: white; }
-    .btn-call { background: #1877F2; color: white; }
-    .btn-approve { background: #00A400; color: white; flex: 1; }
-    .btn-reject { background: #FA383E; color: white; flex: 1; }
-    .btn-reset { background: #F7B928; color: #1C1E21; }
-    .btn-pause { background: #F7B928; color: #1C1E21; flex: 1; }
-    .btn-resume { background: #00A400; color: white; flex: 1; }
-    .btn-reset-inline { background: #65676B; color: white; flex: 1; }
-    .btn-challenge {
-      background: linear-gradient(135deg, #9B59B6, #8E44AD);
-      color: white;
-      font-size: 16px;
-    }
-    .action-buttons { display: flex; gap: 8px; margin-top: 4px; }
-    .paused-box {
-      background: rgba(247, 185, 40, 0.15);
-      border: 1px solid #F7B928;
-      color: #F7B928;
-    }
-    .auto-call-toggle {
-      display: flex; align-items: center;
-    }
-    .auto-call-toggle label {
-      display: flex; align-items: center; gap: 8px;
-      color: #B0B3B8; font-size: 13px; cursor: pointer;
-    }
-    .auto-call-toggle input { cursor: pointer; }
+    .controls-panel h3 { margin-bottom: 10px; font-size: 16px; color: var(--red); }
+    .control-group { display: flex; flex-direction: column; gap: 10px; }
+    .hint { font-size: 13px; color: var(--muted); }
+    .grow { flex: 1; min-width: 0; padding: 0 12px; }
+    .action-buttons, .claim-verify-actions { display: flex; gap: 8px; }
+    .auto-call-toggle label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; cursor: pointer; }
     .alert-box {
-      background: rgba(250, 56, 62, 0.15);
-      border: 1px solid #FA383E;
       padding: 10px;
-      border-radius: 8px;
-      color: #FF6B6B;
+      background: var(--gold-soft);
+      border: 1px solid var(--gold);
+      border-radius: var(--radius-input);
       font-size: 14px;
-    }
-
-    /* Per-claim verify cards */
-    .claim-verify-card {
-      background: #3A3B3C;
-      border-radius: 8px;
-      padding: 10px 12px;
-    }
-    .claim-verify-header {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 8px;
-    }
-    .claim-verify-name {
       font-weight: 600;
-      color: #E4E6EB;
-      font-size: 14px;
-      flex: 1;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
-    .claim-verify-type {
-      color: #B0B3B8;
-      font-size: 12px;
-      flex-shrink: 0;
-    }
-    .pre-validated {
-      font-size: 14px;
-      font-weight: 700;
-      flex-shrink: 0;
-    }
-    .pre-validated.valid { color: #00A400; }
-    .pre-validated.invalid { color: #FA383E; }
-    .claim-verify-actions {
-      display: flex;
-      gap: 8px;
-    }
-    .claim-verify-actions .btn {
-      padding: 8px 16px;
-      font-size: 13px;
-    }
-    .verify-buttons { display: flex; gap: 8px; }
+    .claim-verify-card { padding: 10px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-input); }
+    .claim-verify-header { display: flex; align-items: center; gap: 8px; }
+    .claim-verify-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700; }
+    .claim-verify-type { flex-shrink: 0; font-size: 12px; color: var(--muted); }
+    .pre-validated { flex-shrink: 0; width: 18px; height: 18px; fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .pre-validated.valid { stroke: var(--green); }
+    .pre-validated.invalid { stroke: var(--red); }
+    .claim-verify-actions { margin-top: 8px; }
+    .claim-verify-actions .t-btn { min-height: 44px; font-size: 14px; }
   `],
 })
 export class GameControlsComponent {

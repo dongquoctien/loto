@@ -19,3 +19,5 @@ export * from './constants/ticket-data';
 // Utils
 export * from './utils/ticket-generator';
 export * from './utils/win-checker';
+export * from './utils/waiting';
+export * from './utils/profanity';

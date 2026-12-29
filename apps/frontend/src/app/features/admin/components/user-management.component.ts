@@ -4,11 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   iconoirPlus,
-  iconoirEdit,
-  iconoirTrash,
   iconoirRefresh,
   iconoirXmark,
-  iconoirLock,
   iconoirShieldCheck,
   iconoirUser,
   iconoirNavArrowLeft,
@@ -25,11 +22,8 @@ import { AdminUserService, AdminUser, CreateUserDto, UpdateUserDto, UserRole } f
   viewProviders: [
     provideIcons({
       iconoirPlus,
-      iconoirEdit,
-      iconoirTrash,
       iconoirRefresh,
       iconoirXmark,
-      iconoirLock,
       iconoirShieldCheck,
       iconoirUser,
       iconoirNavArrowLeft,
@@ -40,7 +34,7 @@ import { AdminUserService, AdminUser, CreateUserDto, UpdateUserDto, UserRole } f
   ],
   template: `
     <div class="page-header">
-      <h1>Quản lý User</h1>
+      <h1>Người dùng</h1>
       <div class="header-actions">
         <button class="btn btn-secondary" (click)="loadUsers()">
           <ng-icon name="iconoirRefresh"></ng-icon>
@@ -48,13 +42,13 @@ import { AdminUserService, AdminUser, CreateUserDto, UpdateUserDto, UserRole } f
         </button>
         <button class="btn btn-primary" (click)="openCreateDialog()">
           <ng-icon name="iconoirPlus"></ng-icon>
-          Thêm User
+          Thêm user
         </button>
       </div>
     </div>
 
     <!-- Stats -->
-    <div class="stats-row">
+    <div class="stats">
       <div class="stat-card">
         <div class="stat-value">{{ total() }}</div>
         <div class="stat-label">Tổng user</div>
@@ -70,7 +64,8 @@ import { AdminUserService, AdminUser, CreateUserDto, UpdateUserDto, UserRole } f
     </div>
 
     <!-- Users Table -->
-    <div class="table-container">
+    <div class="table-card">
+      <div class="table-scroll">
       <table class="users-table">
         <thead>
           <tr>
@@ -123,23 +118,14 @@ import { AdminUserService, AdminUser, CreateUserDto, UpdateUserDto, UserRole } f
               <td>{{ formatDate(user.createdAt) }}</td>
               <td>
                 <div class="action-buttons">
-                  <button class="action-btn" (click)="openEditDialog(user)" title="Sửa">
-                    <ng-icon name="iconoirEdit"></ng-icon>
+                  <button class="row-btn" (click)="openEditDialog(user)">Sửa</button>
+                  <button class="row-btn" (click)="openPasswordDialog(user)" title="Đổi mật khẩu">
+                    Mật khẩu
                   </button>
-                  <button class="action-btn" (click)="openPasswordDialog(user)" title="Đổi mật khẩu">
-                    <ng-icon name="iconoirLock"></ng-icon>
+                  <button class="row-btn" (click)="toggleBan(user)">
+                    {{ user.isBanned ? 'Gỡ ban' : 'Ban' }}
                   </button>
-                  <button
-                    class="action-btn"
-                    [class.danger]="!user.isBanned"
-                    [class.success]="user.isBanned"
-                    (click)="toggleBan(user)"
-                    [title]="user.isBanned ? 'Bỏ ban' : 'Ban user'">
-                    <ng-icon name="iconoirProhibition"></ng-icon>
-                  </button>
-                  <button class="action-btn danger" (click)="confirmDelete(user)" title="Xóa">
-                    <ng-icon name="iconoirTrash"></ng-icon>
-                  </button>
+                  <button class="row-btn" (click)="confirmDelete(user)">Xóa</button>
                 </div>
               </td>
             </tr>
@@ -156,6 +142,7 @@ import { AdminUserService, AdminUser, CreateUserDto, UpdateUserDto, UserRole } f
           }
         </tbody>
       </table>
+      </div>
     </div>
 
     <!-- Pagination -->
@@ -179,8 +166,8 @@ import { AdminUserService, AdminUser, CreateUserDto, UpdateUserDto, UserRole } f
 
     <!-- Create/Edit Dialog -->
     @if (showDialog()) {
-      <div class="dialog-backdrop" (click)="closeDialog()"></div>
-      <div class="dialog">
+      <div class="t-overlay" (click)="closeDialog()">
+      <div class="t-dialog" (click)="$event.stopPropagation()">
         <div class="dialog-header">
           <h2>{{ editingUser() ? 'Sửa User' : 'Thêm User Mới' }}</h2>
           <button class="close-btn" (click)="closeDialog()">
@@ -240,12 +227,13 @@ import { AdminUserService, AdminUser, CreateUserDto, UpdateUserDto, UserRole } f
           </div>
         </form>
       </div>
+      </div>
     }
 
     <!-- Reset Password Dialog -->
     @if (passwordTarget()) {
-      <div class="dialog-backdrop" (click)="passwordTarget.set(null)"></div>
-      <div class="dialog dialog-sm">
+      <div class="t-overlay" (click)="passwordTarget.set(null)">
+      <div class="t-dialog dialog-sm" (click)="$event.stopPropagation()">
         <div class="dialog-header">
           <h2>Đổi mật khẩu</h2>
           <button class="close-btn" (click)="passwordTarget.set(null)">
@@ -274,12 +262,13 @@ import { AdminUserService, AdminUser, CreateUserDto, UpdateUserDto, UserRole } f
           </div>
         </form>
       </div>
+      </div>
     }
 
     <!-- Delete Confirmation Dialog -->
     @if (deleteTarget()) {
-      <div class="dialog-backdrop" (click)="deleteTarget.set(null)"></div>
-      <div class="dialog dialog-sm">
+      <div class="t-overlay" (click)="deleteTarget.set(null)">
+      <div class="t-dialog dialog-sm" (click)="$event.stopPropagation()">
         <div class="dialog-header">
           <h2>Xác nhận xóa</h2>
         </div>
@@ -294,413 +283,28 @@ import { AdminUserService, AdminUser, CreateUserDto, UpdateUserDto, UserRole } f
           </button>
         </div>
       </div>
+      </div>
     }
   `,
+  styleUrls: ['../admin-shared.scss'],
   styles: [`
-    .page-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 24px;
-    }
+    .users-table tr.banned { background: var(--gold-soft); }
+    .user-cell { display: flex; align-items: center; gap: 10px; }
+    .avatar { flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; overflow: hidden; background: var(--gold-soft); font-weight: 700; }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .display-name { font-weight: 600; }
+    .username { font-size: 12px; color: var(--muted); }
+    .role-badge, .status-badge { display: inline-flex; align-items: center; gap: 4px; }
+    .role-badge.admin { font-weight: 700; color: var(--red); }
+    .status-badge.active { color: var(--green); }
+    .status-badge.banned { color: var(--red); font-weight: 700; }
+    .action-buttons { display: flex; flex-wrap: wrap; gap: 5px; min-width: 160px; }
+    .users-table { min-width: 640px; }
+    .empty-cell { padding: 32px 16px; text-align: center; color: var(--muted); }
+    .table-card + .pagination { border-top: none; }
 
-    .page-header h1 {
-      margin: 0;
-      font-size: 24px;
-      color: #1C1E21;
-    }
-
-    .header-actions {
-      display: flex;
-      gap: 12px;
-    }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 10px 16px;
-      border: none;
-      border-radius: 8px;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .btn-primary {
-      background: #1877F2;
-      color: white;
-    }
-
-    .btn-primary:hover {
-      background: #166FE5;
-    }
-
-    .btn-secondary {
-      background: #E4E6EB;
-      color: #1C1E21;
-    }
-
-    .btn-secondary:hover {
-      background: #D8DADF;
-    }
-
-    .btn-danger {
-      background: #FA383E;
-      color: white;
-    }
-
-    .btn-danger:hover {
-      background: #E5383D;
-    }
-
-    .btn:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-
-    /* Stats */
-    .stats-row {
-      display: flex;
-      gap: 16px;
-      margin-bottom: 24px;
-    }
-
-    .stat-card {
-      flex: 1;
-      background: white;
-      border-radius: 12px;
-      padding: 20px;
-      box-shadow: 0 1px 2px rgba(0,0,0,0.1);
-    }
-
-    .stat-value {
-      font-size: 32px;
-      font-weight: 700;
-      color: #1877F2;
-    }
-
-    .stat-label {
-      font-size: 14px;
-      color: #65676B;
-      margin-top: 4px;
-    }
-
-    /* Table */
-    .table-container {
-      background: white;
-      border-radius: 12px;
-      overflow: hidden;
-      box-shadow: 0 1px 2px rgba(0,0,0,0.1);
-    }
-
-    .users-table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-
-    .users-table th {
-      text-align: left;
-      padding: 16px;
-      background: #F7F8FA;
-      font-weight: 600;
-      color: #65676B;
-      font-size: 13px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-
-    .users-table td {
-      padding: 16px;
-      border-top: 1px solid #E4E6EB;
-      vertical-align: middle;
-    }
-
-    .users-table tr.banned {
-      background: #FFF5F5;
-    }
-
-    .user-cell {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .avatar {
-      width: 40px;
-      height: 40px;
-      border-radius: 50%;
-      background: #E4E6EB;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 600;
-      color: #65676B;
-      overflow: hidden;
-    }
-
-    .avatar img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-
-    .user-info .display-name {
-      font-weight: 600;
-      color: #1C1E21;
-    }
-
-    .user-info .username {
-      font-size: 13px;
-      color: #65676B;
-    }
-
-    .role-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 4px 10px;
-      background: #E4E6EB;
-      border-radius: 16px;
-      font-size: 13px;
-      color: #65676B;
-    }
-
-    .role-badge.admin {
-      background: #E7F3FF;
-      color: #1877F2;
-    }
-
-    .status-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 4px 10px;
-      border-radius: 16px;
-      font-size: 13px;
-    }
-
-    .status-badge.active {
-      background: #E8F5E9;
-      color: #2E7D32;
-    }
-
-    .status-badge.banned {
-      background: #FFEBE9;
-      color: #FA383E;
-    }
-
-    .action-buttons {
-      display: flex;
-      gap: 4px;
-    }
-
-    .action-btn {
-      padding: 8px;
-      background: none;
-      border: 1px solid #E4E6EB;
-      border-radius: 6px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #65676B;
-      transition: all 0.2s;
-    }
-
-    .action-btn:hover {
-      background: #F0F2F5;
-      color: #1C1E21;
-    }
-
-    .action-btn.danger:hover {
-      background: #FFEBE9;
-      color: #FA383E;
-      border-color: #FA383E;
-    }
-
-    .action-btn.success:hover {
-      background: #E8F5E9;
-      color: #2E7D32;
-      border-color: #2E7D32;
-    }
-
-    .empty-cell {
-      text-align: center;
-      color: #65676B;
-      padding: 48px !important;
-    }
-
-    /* Pagination */
-    .pagination {
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      gap: 16px;
-      margin-top: 24px;
-    }
-
-    .page-btn {
-      padding: 8px 12px;
-      background: white;
-      border: 1px solid #E4E6EB;
-      border-radius: 8px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      transition: all 0.2s;
-    }
-
-    .page-btn:hover:not(:disabled) {
-      background: #F0F2F5;
-      border-color: #1877F2;
-    }
-
-    .page-btn:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-
-    .page-info {
-      font-size: 14px;
-      color: #65676B;
-    }
-
-    /* Dialog */
-    .dialog-backdrop {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background: rgba(0,0,0,0.5);
-      z-index: 300;
-    }
-
-    .dialog {
-      position: fixed;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      background: white;
-      border-radius: 12px;
-      width: 90%;
-      max-width: 500px;
-      max-height: 90vh;
-      overflow-y: auto;
-      z-index: 301;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.2);
-    }
-
-    .dialog-sm {
-      max-width: 400px;
-    }
-
-    .dialog-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 16px 20px;
-      border-bottom: 1px solid #E4E6EB;
-    }
-
-    .dialog-header h2 {
-      margin: 0;
-      font-size: 18px;
-    }
-
-    .close-btn {
-      background: none;
-      border: none;
-      font-size: 24px;
-      cursor: pointer;
-      color: #65676B;
-      display: flex;
-    }
-
-    .close-btn:hover {
-      color: #1C1E21;
-    }
-
-    .dialog-body {
-      padding: 20px;
-    }
-
-    .dialog-body p {
-      margin: 0 0 12px;
-    }
-
-    .dialog-body .warning {
-      color: #FA383E;
-      font-size: 14px;
-    }
-
-    .dialog form {
-      padding: 20px;
-    }
-
-    .form-group {
-      margin-bottom: 16px;
-    }
-
-    .form-group label {
-      display: block;
-      margin-bottom: 6px;
-      font-size: 14px;
-      font-weight: 500;
-      color: #1C1E21;
-    }
-
-    .form-group input,
-    .form-group select {
-      width: 100%;
-      padding: 10px 12px;
-      border: 1px solid #E4E6EB;
-      border-radius: 8px;
-      font-size: 14px;
-      box-sizing: border-box;
-    }
-
-    .form-group input:focus,
-    .form-group select:focus {
-      outline: none;
-      border-color: #1877F2;
-      box-shadow: 0 0 0 2px rgba(24,119,242,0.2);
-    }
-
-    .form-group input:disabled {
-      background: #F0F2F5;
-      color: #65676B;
-    }
-
-    .dialog-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 12px;
-      padding: 16px 20px;
-      border-top: 1px solid #E4E6EB;
-    }
-
-    @media (max-width: 768px) {
-      .page-header {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 16px;
-      }
-
-      .stats-row {
-        flex-direction: column;
-      }
-
-      .table-container {
-        overflow-x: auto;
-      }
-
-      .users-table {
-        min-width: 700px;
-      }
-    }
+    .stats .stat-card { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+    .stats.stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   `],
 })
 export class UserManagementComponent implements OnInit {

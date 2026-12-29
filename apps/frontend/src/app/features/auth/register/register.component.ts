@@ -9,13 +9,27 @@ import { AuthService } from '../../../core/services/auth.service';
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink],
   template: `
-    <div class="auth-container">
+    <div class="auth-page register">
+      <header class="t-header phone-bar">
+        <a routerLink="/login" queryParamsHandling="preserve" aria-label="Quay lại đăng nhập">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 5l-7 7 7 7" />
+          </svg>
+        </a>
+        <h1 class="t-title">Đăng ký</h1>
+      </header>
+
+      <div class="hero">
+        <h1>Lô Tô Tết</h1>
+        <img class="sticker" src="/stickers/tet/nam-moi.svg" alt="Chúc mừng năm mới" />
+        <p class="tagline">Rủ cả nhà vô chơi</p>
+      </div>
+
       <div class="auth-card">
-        <h1>Lô Tô Online</h1>
-        <h2>Đăng Ký</h2>
+        <h2>Đăng ký</h2>
 
         @if (error()) {
-          <div class="error-message">{{ error() }}</div>
+          <div class="error-message" role="alert">{{ error() }}</div>
         }
 
         <form (ngSubmit)="onRegister()">
@@ -27,19 +41,8 @@ import { AuthService } from '../../../core/services/auth.service';
               [(ngModel)]="username"
               name="username"
               required
+              autocomplete="username"
               placeholder="Nhập tên đăng nhập"
-            />
-          </div>
-
-          <div class="form-group">
-            <label for="email">Email</label>
-            <input
-              id="email"
-              type="email"
-              [(ngModel)]="email"
-              name="email"
-              required
-              placeholder="Nhập email"
             />
           </div>
 
@@ -50,7 +53,22 @@ import { AuthService } from '../../../core/services/auth.service';
               type="text"
               [(ngModel)]="displayName"
               name="displayName"
-              placeholder="Tên hiển thị trong game"
+              placeholder="Tên bạn muốn dùng"
+            />
+          </div>
+
+          <p class="note">Đặt tên tùy ý. Từ không phù hợp sẽ hiện thành *** khi người khác nhìn thấy.</p>
+
+          <div class="form-group">
+            <label for="email">Email</label>
+            <input
+              id="email"
+              type="email"
+              [(ngModel)]="email"
+              name="email"
+              required
+              autocomplete="email"
+              placeholder="Nhập email"
             />
           </div>
 
@@ -62,17 +80,18 @@ import { AuthService } from '../../../core/services/auth.service';
               [(ngModel)]="password"
               name="password"
               required
+              autocomplete="new-password"
               placeholder="Tối thiểu 6 ký tự"
             />
           </div>
 
-          <button type="submit" [disabled]="loading()">
-            {{ loading() ? 'Đang xử lý...' : 'Đăng Ký' }}
+          <button type="submit" class="t-btn submit" [disabled]="loading()">
+            {{ loading() ? 'Đang xử lý...' : 'Tạo tài khoản' }}
           </button>
         </form>
 
         <p class="auth-link">
-          Đã có tài khoản? <a routerLink="/login">Đăng nhập</a>
+          Đã có tài khoản? <a routerLink="/login" queryParamsHandling="preserve">Đăng nhập</a>
         </p>
       </div>
     </div>
@@ -100,7 +119,9 @@ export class RegisterComponent {
       .register(this.username, this.email, this.password, this.displayName || undefined)
       .subscribe({
         next: () => {
-          this.router.navigate(['/lobby'], { queryParams: { newUser: true } });
+          const returnUrl = this.router.parseUrl(this.router.url).queryParams['returnUrl'];
+          if (returnUrl) this.router.navigateByUrl(returnUrl);
+          else this.router.navigate(['/lobby'], { queryParams: { newUser: true } });
         },
         error: (err) => {
           this.error.set(err.error?.message || 'Đăng ký thất bại');

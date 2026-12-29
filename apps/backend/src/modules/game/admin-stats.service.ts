@@ -114,7 +114,7 @@ export class AdminStatsService {
       .where('gs.status = :status', { status: 'finished' })
       .andWhere('gs.createdAt BETWEEN :start AND :end', { start: startDate, end: endDate })
       .select('COUNT(ps.id)', 'totalSheets')
-      .addSelect('SUM(r.pricePerSheet)', 'totalRevenue')
+      .addSelect('SUM(COALESCE(gs.pricePerSheet, r.pricePerSheet))', 'totalRevenue')
       .getRawOne();
 
     const totalSheetsPurchased = parseInt(revenueResult?.totalSheets || '0', 10);
@@ -139,7 +139,7 @@ export class AdminStatsService {
         .innerJoin('gs.room', 'r')
         .where('gs.status = :status', { status: 'finished' })
         .andWhere('gs.createdAt BETWEEN :start AND :end', { start: monthStart, end: monthEnd })
-        .select('SUM(r.pricePerSheet)', 'revenue')
+        .select('SUM(COALESCE(gs.pricePerSheet, r.pricePerSheet))', 'revenue')
         .getRawOne();
 
       const monthPlayersResult = await this.purchasedSheetRepo
@@ -200,9 +200,7 @@ export class AdminStatsService {
         'COUNT(ps.id) as sheetsPurchased',
       ])
       .groupBy('u.id')
-      .orderBy('gamesPlayed', 'DESC')
-      .limit(limit)
-      .offset(offset);
+      .orderBy('gamesPlayed', 'DESC');
 
     if (filterStartDate && filterEndDate) {
       qb.andWhere('gs.created_at BETWEEN :startDate AND :endDate', {
@@ -255,10 +253,10 @@ export class AdminStatsService {
       });
     }
 
-    // Sort by net profit descending
+    // Profit is computed above, so ranking and paging happen here rather than in SQL
     playerStats.sort((a, b) => b.netProfit - a.netProfit);
 
-    return { data: playerStats, total };
+    return { data: playerStats.slice(offset, offset + limit), total };
   }
 
   /**
@@ -292,7 +290,8 @@ export class AdminStatsService {
       .select(
         `COALESCE(SUM(
           (SELECT COUNT(*) FROM purchased_sheets ps2
-           WHERE ps2.session_id = gr.session_id AND ps2.user_id != gr.winner_id) * r.price_per_sheet
+           WHERE ps2.session_id = gr.session_id AND ps2.user_id != gr.winner_id)
+           * COALESCE(gs.price_per_sheet, r.price_per_sheet)
         ), 0)`,
         'totalWinnings',
       );
@@ -317,7 +316,8 @@ export class AdminStatsService {
       )
       .select(
         `COALESCE(SUM(
-          (SELECT COUNT(*) FROM purchased_sheets ps2 WHERE ps2.session_id = gs.id AND ps2.user_id = :userId) * r.price_per_sheet
+          (SELECT COUNT(*) FROM purchased_sheets ps2 WHERE ps2.session_id = gs.id AND ps2.user_id = :userId)
+          * COALESCE(gs.price_per_sheet, r.price_per_sheet)
         ), 0)`,
         'totalLosses',
       );
@@ -372,17 +372,12 @@ export class AdminStatsService {
         'totalSheets',
       )
       .addSelect(
-        `(SELECT COALESCE(COUNT(*) * r.price_per_sheet, 0) FROM purchased_sheets ps
+        `(SELECT COALESCE(SUM(COALESCE(gs.price_per_sheet, r.price_per_sheet)), 0) FROM purchased_sheets ps
           INNER JOIN game_sessions gs ON ps.session_id = gs.id
           WHERE gs.room_id = r.id AND gs.status = 'finished')`,
         'totalRevenue',
       )
-      .orderBy(
-        `(SELECT COALESCE(COUNT(*) * r.price_per_sheet, 0) FROM purchased_sheets ps
-          INNER JOIN game_sessions gs ON ps.session_id = gs.id
-          WHERE gs.room_id = r.id AND gs.status = 'finished')`,
-        'DESC',
-      )
+      .orderBy('totalRevenue', 'DESC')
       .limit(limit)
       .offset(offset);
 

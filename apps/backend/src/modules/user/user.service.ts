@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
+import { Subject } from 'rxjs';
 import * as bcrypt from 'bcryptjs';
 import { UserEntity } from './user.entity';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -19,6 +20,9 @@ export interface PublicPlayerProfile {
 
 @Injectable()
 export class UserService {
+  /** Emits the id of a user who has just been banned */
+  readonly banned$ = new Subject<number>();
+
   constructor(
     @InjectRepository(UserEntity)
     private readonly userRepository: Repository<UserEntity>,
@@ -91,7 +95,8 @@ export class UserService {
     const earningsResult = await this.dataSource.query(
       `SELECT COALESCE(SUM(
         (SELECT COUNT(*) FROM purchased_sheets ps2
-         WHERE ps2.session_id = gr.session_id AND ps2.user_id != gr.winner_id) * r.price_per_sheet
+         WHERE ps2.session_id = gr.session_id AND ps2.user_id != gr.winner_id)
+         * COALESCE(gs.price_per_sheet, r.price_per_sheet)
       ), 0) as totalEarnings
        FROM game_results gr
        INNER JOIN game_sessions gs ON gr.session_id = gs.id
@@ -105,7 +110,7 @@ export class UserService {
     // Spent = tổng tiền user đã mua sheet khi không thắng
     // Mỗi row trong purchased_sheets = 1 sheet
     const spentResult = await this.dataSource.query(
-      `SELECT COALESCE(SUM(r.price_per_sheet), 0) as totalSpent
+      `SELECT COALESCE(SUM(COALESCE(gs.price_per_sheet, r.price_per_sheet)), 0) as totalSpent
        FROM purchased_sheets ps
        INNER JOIN game_sessions gs ON ps.session_id = gs.id
        INNER JOIN rooms r ON gs.room_id = r.id
@@ -243,7 +248,9 @@ export class UserService {
     const user = await this.findById(id);
     user.isBanned = banned;
     user.bannedAt = banned ? new Date() : null;
-    return this.userRepository.save(user);
+    const saved = await this.userRepository.save(user);
+    if (banned) this.banned$.next(id);
+    return saved;
   }
 
   /**

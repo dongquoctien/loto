@@ -4,13 +4,9 @@ import { FormsModule } from '@angular/forms';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   iconoirPlus,
-  iconoirEdit,
-  iconoirTrash,
   iconoirCheck,
   iconoirXmark,
   iconoirRefresh,
-  iconoirEye,
-  iconoirEyeClosed,
   iconoirFolder,
 } from '@ng-icons/iconoir';
 import {
@@ -30,19 +26,15 @@ import {
   viewProviders: [
     provideIcons({
       iconoirPlus,
-      iconoirEdit,
-      iconoirTrash,
       iconoirCheck,
       iconoirXmark,
       iconoirRefresh,
-      iconoirEye,
-      iconoirEyeClosed,
       iconoirFolder,
     }),
   ],
   template: `
     <div class="page-header">
-      <h1>Quản lý Sticker</h1>
+      <h1>Sticker</h1>
       <div class="header-actions">
         <button class="btn btn-secondary" (click)="loadData()">
           <ng-icon name="iconoirRefresh"></ng-icon>
@@ -54,7 +46,7 @@ import {
         </button>
         <button class="btn btn-primary" (click)="openCreateDialog()">
           <ng-icon name="iconoirPlus"></ng-icon>
-          Thêm Sticker
+          Thêm sticker
         </button>
       </div>
     </div>
@@ -95,19 +87,11 @@ import {
             </div>
           </div>
           <div class="sticker-actions">
-            <button
-              class="action-btn"
-              [class.active]="sticker.isActive"
-              (click)="toggleActive(sticker)"
-              [title]="sticker.isActive ? 'Ẩn sticker' : 'Hiện sticker'">
-              <ng-icon [name]="sticker.isActive ? 'iconoirEye' : 'iconoirEyeClosed'"></ng-icon>
+            <button class="row-btn" (click)="openEditDialog(sticker)">Sửa</button>
+            <button class="row-btn" (click)="toggleActive(sticker)">
+              {{ sticker.isActive ? 'Ẩn' : 'Hiện' }}
             </button>
-            <button class="action-btn" (click)="openEditDialog(sticker)" title="Sửa">
-              <ng-icon name="iconoirEdit"></ng-icon>
-            </button>
-            <button class="action-btn danger" (click)="confirmDelete(sticker)" title="Xóa">
-              <ng-icon name="iconoirTrash"></ng-icon>
-            </button>
+            <button class="row-btn" (click)="confirmDelete(sticker)">Xóa</button>
           </div>
         </div>
       } @empty {
@@ -123,8 +107,8 @@ import {
 
     <!-- Create/Edit Dialog -->
     @if (showDialog()) {
-      <div class="dialog-backdrop" (click)="closeDialog()"></div>
-      <div class="dialog">
+      <div class="t-overlay" (click)="closeDialog()">
+      <div class="t-dialog" (click)="$event.stopPropagation()">
         <div class="dialog-header">
           <h2>{{ editingSticker() ? 'Sửa Sticker' : 'Thêm Sticker Mới' }}</h2>
           <button class="close-btn" (click)="closeDialog()">
@@ -194,12 +178,13 @@ import {
           </div>
         </form>
       </div>
+      </div>
     }
 
     <!-- Delete Confirmation Dialog -->
     @if (deleteTarget()) {
-      <div class="dialog-backdrop" (click)="deleteTarget.set(null)"></div>
-      <div class="dialog dialog-sm">
+      <div class="t-overlay" (click)="deleteTarget.set(null)">
+      <div class="t-dialog dialog-sm" (click)="$event.stopPropagation()">
         <div class="dialog-header">
           <h2>Xác nhận xóa</h2>
         </div>
@@ -214,12 +199,13 @@ import {
           </button>
         </div>
       </div>
+      </div>
     }
 
     <!-- Category Manager Dialog -->
     @if (showCategoryManager()) {
-      <div class="dialog-backdrop" (click)="closeCategoryManager()"></div>
-      <div class="dialog dialog-lg">
+      <div class="t-overlay" (click)="closeCategoryManager()">
+      <div class="t-dialog dialog-lg" (click)="$event.stopPropagation()">
         <div class="dialog-header">
           <h2>Quản lý Danh mục</h2>
           <button class="close-btn" (click)="closeCategoryManager()">
@@ -266,22 +252,15 @@ import {
                 <span class="cat-slug">{{ cat.slug }}</span>
                 <span class="cat-count">{{ countByCategory(cat.id) }} stickers</span>
                 <div class="cat-actions">
-                  <button
-                    class="action-btn"
-                    [class.active]="cat.isActive"
-                    (click)="toggleCategoryActive(cat)"
-                    [title]="cat.isActive ? 'Ẩn' : 'Hiện'">
-                    <ng-icon [name]="cat.isActive ? 'iconoirEye' : 'iconoirEyeClosed'"></ng-icon>
-                  </button>
-                  <button class="action-btn" (click)="editCategory(cat)" title="Sửa">
-                    <ng-icon name="iconoirEdit"></ng-icon>
+                  <button class="row-btn" (click)="editCategory(cat)">Sửa</button>
+                  <button class="row-btn" (click)="toggleCategoryActive(cat)">
+                    {{ cat.isActive ? 'Ẩn' : 'Hiện' }}
                   </button>
                   <button
-                    class="action-btn danger"
+                    class="row-btn"
                     (click)="confirmDeleteCategory(cat)"
-                    title="Xóa"
                     [disabled]="countByCategory(cat.id) > 0">
-                    <ng-icon name="iconoirTrash"></ng-icon>
+                    Xóa
                   </button>
                 </div>
               </div>
@@ -291,12 +270,13 @@ import {
           </div>
         </div>
       </div>
+      </div>
     }
 
     <!-- Delete Category Confirmation -->
     @if (deleteCategoryTarget()) {
-      <div class="dialog-backdrop" (click)="deleteCategoryTarget.set(null)"></div>
-      <div class="dialog dialog-sm">
+      <div class="t-overlay" (click)="deleteCategoryTarget.set(null)">
+      <div class="t-dialog dialog-sm" (click)="$event.stopPropagation()">
         <div class="dialog-header">
           <h2>Xác nhận xóa danh mục</h2>
         </div>
@@ -310,489 +290,51 @@ import {
           </button>
         </div>
       </div>
+      </div>
     }
   `,
+  styleUrls: ['../admin-shared.scss'],
   styles: [`
-    .page-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 24px;
-    }
-
-    .page-header h1 {
-      margin: 0;
-      font-size: 24px;
-      color: #1C1E21;
-    }
-
-    .header-actions {
-      display: flex;
-      gap: 12px;
-    }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 10px 16px;
-      border: none;
-      border-radius: 8px;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .btn-primary {
-      background: #1877F2;
-      color: white;
-    }
-
-    .btn-primary:hover {
-      background: #166FE5;
-    }
-
-    .btn-secondary {
-      background: #E4E6EB;
-      color: #1C1E21;
-    }
-
-    .btn-secondary:hover {
-      background: #D8DADF;
-    }
-
-    .btn-danger {
-      background: #FA383E;
-      color: white;
-    }
-
-    .btn-danger:hover {
-      background: #E5383D;
-    }
-
-    .btn:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-
-    /* Filter tabs */
-    .filter-tabs {
-      display: flex;
-      gap: 8px;
-      margin-bottom: 20px;
-      flex-wrap: wrap;
-    }
-
-    .filter-tab {
-      padding: 8px 16px;
-      border: 1px solid #E4E6EB;
-      background: white;
-      border-radius: 20px;
-      font-size: 14px;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .filter-tab:hover {
-      border-color: #1877F2;
-      color: #1877F2;
-    }
-
-    .filter-tab.active {
-      background: #1877F2;
-      color: white;
-      border-color: #1877F2;
-    }
-
-    /* Sticker Grid */
-    .sticker-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-      gap: 16px;
-    }
-
-    .sticker-card {
-      background: white;
-      border-radius: 12px;
-      overflow: hidden;
-      box-shadow: 0 1px 2px rgba(0,0,0,0.1);
-      transition: all 0.2s;
-    }
-
-    .sticker-card:hover {
-      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-    }
-
-    .sticker-card.inactive {
-      opacity: 0.6;
-    }
-
-    .sticker-preview {
-      position: relative;
-      aspect-ratio: 1;
-      background: #F7F8FA;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-    }
-
-    .sticker-preview img {
-      max-width: 100%;
-      max-height: 100%;
-      object-fit: contain;
-    }
-
-    .inactive-overlay {
-      position: absolute;
-      top: 8px;
-      right: 8px;
-      background: rgba(0,0,0,0.6);
-      color: white;
-      padding: 4px 8px;
-      border-radius: 4px;
-      font-size: 12px;
-    }
-
-    .sticker-info {
-      padding: 12px;
-      border-bottom: 1px solid #E4E6EB;
-    }
-
-    .sticker-name {
-      font-weight: 600;
-      color: #1C1E21;
-      margin-bottom: 4px;
-    }
-
-    .sticker-meta {
-      display: flex;
-      gap: 8px;
-      font-size: 12px;
-      color: #65676B;
-    }
-
-    .sticker-id {
-      font-family: monospace;
-      background: #F0F2F5;
-      padding: 2px 6px;
-      border-radius: 4px;
-    }
-
-    .sticker-category {
-      text-transform: capitalize;
-    }
-
-    .sticker-actions {
-      display: flex;
-      padding: 8px;
-      gap: 4px;
-    }
-
-    .action-btn {
-      flex: 1;
-      padding: 8px;
-      background: none;
-      border: 1px solid #E4E6EB;
-      border-radius: 6px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #65676B;
-      transition: all 0.2s;
-    }
-
-    .action-btn:hover {
-      background: #F0F2F5;
-      color: #1C1E21;
-    }
-
-    .action-btn.active {
-      color: #31A24C;
-    }
-
-    .action-btn.danger:hover {
-      background: #FFEBE9;
-      color: #FA383E;
-      border-color: #FA383E;
-    }
-
-    .empty-state {
-      grid-column: 1 / -1;
-      text-align: center;
-      padding: 48px;
-      color: #65676B;
-    }
-
-    /* Dialog */
-    .dialog-backdrop {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background: rgba(0,0,0,0.5);
-      z-index: 300;
-    }
-
-    .dialog {
-      position: fixed;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      background: white;
-      border-radius: 12px;
-      width: 90%;
-      max-width: 500px;
-      max-height: 90vh;
-      overflow-y: auto;
-      z-index: 301;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.2);
-    }
-
-    .dialog-sm {
-      max-width: 400px;
-    }
-
-    .dialog-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 16px 20px;
-      border-bottom: 1px solid #E4E6EB;
-    }
-
-    .dialog-header h2 {
-      margin: 0;
-      font-size: 18px;
-    }
-
-    .close-btn {
-      background: none;
-      border: none;
-      font-size: 24px;
-      cursor: pointer;
-      color: #65676B;
-      display: flex;
-    }
-
-    .close-btn:hover {
-      color: #1C1E21;
-    }
-
-    .dialog-body {
-      padding: 20px;
-    }
-
-    .dialog-body p {
-      margin: 0 0 12px;
-    }
-
-    .dialog-body .warning {
-      color: #FA383E;
-      font-size: 14px;
-    }
-
-    .dialog form {
-      padding: 20px;
-    }
-
-    .form-group {
-      margin-bottom: 16px;
-    }
-
-    .form-group label {
-      display: block;
-      margin-bottom: 6px;
-      font-size: 14px;
-      font-weight: 500;
-      color: #1C1E21;
-    }
-
-    .form-group input,
-    .form-group select {
-      width: 100%;
-      padding: 10px 12px;
-      border: 1px solid #E4E6EB;
-      border-radius: 8px;
-      font-size: 14px;
-      box-sizing: border-box;
-    }
-
-    .form-group input:focus,
-    .form-group select:focus {
-      outline: none;
-      border-color: #1877F2;
-      box-shadow: 0 0 0 2px rgba(24,119,242,0.2);
-    }
-
-    .form-group input:disabled {
-      background: #F0F2F5;
-      color: #65676B;
-    }
-
-    .form-row {
-      display: flex;
-      gap: 16px;
-    }
-
-    .form-row .form-group {
-      flex: 1;
-    }
-
-    .checkbox-group label {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      cursor: pointer;
-    }
-
-    .checkbox-group input[type="checkbox"] {
-      width: 18px;
-      height: 18px;
-    }
-
-    .preview-box {
-      margin-top: 12px;
-      padding: 16px;
-      background: #F7F8FA;
-      border-radius: 8px;
-      text-align: center;
-    }
-
-    .preview-box img {
-      max-width: 100px;
-      max-height: 100px;
-    }
-
-    .dialog-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 12px;
-      padding-top: 16px;
-      border-top: 1px solid #E4E6EB;
-      margin-top: 16px;
-    }
-
-    /* Category Manager */
-    .dialog-lg {
-      max-width: 700px;
-    }
-
-    .category-form {
-      display: flex;
-      gap: 8px;
-      margin-bottom: 16px;
-      flex-wrap: wrap;
-    }
-
-    .category-input {
-      padding: 10px 12px;
-      border: 1px solid #E4E6EB;
-      border-radius: 8px;
-      font-size: 14px;
-    }
-
-    .category-input:focus {
-      outline: none;
-      border-color: #1877F2;
-    }
-
-    .icon-input {
-      width: 60px;
-      text-align: center;
-    }
-
-    .name-input {
-      flex: 2;
-      min-width: 120px;
-    }
-
-    .slug-input {
-      flex: 1;
-      min-width: 100px;
-    }
-
-    .order-input {
-      width: 70px;
-    }
-
-    .category-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .category-item {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 12px;
-      background: #F7F8FA;
-      border-radius: 8px;
-    }
-
-    .category-item.inactive {
-      opacity: 0.6;
-    }
-
-    .cat-icon {
-      font-size: 24px;
-    }
-
-    .cat-name {
-      font-weight: 600;
-      flex: 1;
-    }
-
-    .cat-slug {
-      font-family: monospace;
-      color: #65676B;
-      background: #E4E6EB;
-      padding: 2px 8px;
-      border-radius: 4px;
-      font-size: 12px;
-    }
-
-    .cat-count {
-      color: #65676B;
-      font-size: 13px;
-    }
-
-    .cat-actions {
-      display: flex;
-      gap: 4px;
-    }
-
-    @media (max-width: 768px) {
-      .page-header {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 16px;
-      }
-
-      .sticker-grid {
-        grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-      }
-
-      .form-row {
-        flex-direction: column;
-        gap: 0;
-      }
-
-      .category-form {
-        flex-direction: column;
-      }
-
-      .category-input {
-        width: 100%;
-      }
-
-      .category-item {
-        flex-wrap: wrap;
-      }
+    .filter-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .filter-tab { min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--card); border: 1px solid var(--line); font-size: 13px; }
+    .filter-tab.active { background: var(--gold); border-color: var(--gold); color: var(--ink); font-weight: 700; }
+
+    .sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    .sticker-card { display: flex; flex-direction: column; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+    .sticker-card.inactive .sticker-preview img, .sticker-card.inactive .sticker-info { opacity: 0.45; }
+    .sticker-preview { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 1; padding: 10px; }
+    .sticker-preview img { width: 100%; height: 100%; object-fit: contain; }
+    .inactive-overlay { position: absolute; top: 6px; right: 6px; padding: 2px 8px; border-radius: 8px; background: var(--ink); color: var(--card); font-size: 12px; }
+    .sticker-info { flex: 1; padding: 0 8px; min-width: 0; }
+    .sticker-name { font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+    .sticker-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+    .sticker-category { text-transform: capitalize; }
+    .sticker-actions { display: flex; gap: 4px; padding: 8px 6px; }
+    .sticker-actions .row-btn { flex: 1; padding: 0 4px; }
+    .empty-state { grid-column: 1 / -1; padding: 32px 16px; text-align: center; color: var(--muted); }
+
+    .form-row { display: flex; flex-wrap: wrap; column-gap: 12px; }
+    .form-row .form-group { flex: 1 1 140px; }
+    .checkbox-group label { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+    .preview-box { margin-top: 10px; padding: 12px; text-align: center; background: var(--paper); border-radius: var(--radius-input); }
+    .preview-box img { max-width: 100px; max-height: 100px; }
+
+    .category-form { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .category-form .category-input { width: auto; min-width: 0; min-height: 44px; border-radius: var(--radius-input); }
+    .category-form .icon-input { flex: 0 0 72px; text-align: center; }
+    .category-form .name-input { flex: 2 1 160px; }
+    .category-form .slug-input { flex: 1 1 130px; }
+    .category-form .order-input { flex: 0 0 80px; }
+    .category-list { display: flex; flex-direction: column; gap: 8px; }
+    .category-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; background: var(--paper); border-radius: var(--radius-input); }
+    .category-item.inactive .cat-icon, .category-item.inactive .cat-name { opacity: 0.45; }
+    .cat-icon { font-size: 22px; }
+    .cat-name { flex: 1; font-weight: 700; }
+    .cat-slug, .cat-count { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+    .cat-actions { display: flex; gap: 4px; }
+
+    @media (min-width: 768px) {
+      .t-dialog.dialog-lg { width: 640px; }
     }
   `],
 })

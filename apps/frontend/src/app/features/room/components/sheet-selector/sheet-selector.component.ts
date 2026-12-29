@@ -1,13 +1,8 @@
 import { Component, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  iconoirNavArrowUp,
-  iconoirNavArrowDown,
-  iconoirCart,
-  iconoirUndo,
-} from '@ng-icons/iconoir';
-
+import { iconoirCart, iconoirUndo } from '@ng-icons/iconoir';
+import { avatarColor, initials } from '../player-list/avatar.util';
 
 interface SheetInfo {
   id: number;
@@ -23,32 +18,28 @@ interface Player {
   isOnline: boolean;
 }
 
-const COLOR_HEX: Record<string, { bg: string; border: string; text: string; nameVi: string }> = {
-  orange: { bg: '#FF8C00', border: '#E67E00', text: '#fff', nameVi: 'Cam' },
-  yellow: { bg: '#DAA520', border: '#C89A1E', text: '#fff', nameVi: 'Vàng' },
-  purple: { bg: '#7B68EE', border: '#6A5ACD', text: '#fff', nameVi: 'Tím' },
-  pink: { bg: '#FF69B4', border: '#E05AA0', text: '#fff', nameVi: 'Hồng' },
-  blue: { bg: '#4169E1', border: '#3558C0', text: '#fff', nameVi: 'Xanh dương' },
-  green: { bg: '#3CB371', border: '#339E63', text: '#fff', nameVi: 'Xanh lá' },
-  lime: { bg: '#9ACD32', border: '#8AB92E', text: '#fff', nameVi: 'Xanh non' },
-  red: { bg: '#DC143C', border: '#C01234', text: '#fff', nameVi: 'Đỏ' },
+const COLOR_HEX: Record<string, { bg: string; nameVi: string }> = {
+  orange: { bg: '#c75b12', nameVi: 'Cam' },
+  yellow: { bg: '#8a6d00', nameVi: 'Vàng' },
+  purple: { bg: '#6a4c93', nameVi: 'Tím' },
+  pink: { bg: '#b83273', nameVi: 'Hồng' },
+  blue: { bg: '#2b55b5', nameVi: 'Xanh dương' },
+  green: { bg: '#1f5d3a', nameVi: 'Xanh lá' },
+  lime: { bg: '#4f6b14', nameVi: 'Xanh non' },
+  red: { bg: '#9e1b16', nameVi: 'Đỏ' },
 };
 
 @Component({
   selector: 'app-sheet-selector',
   standalone: true,
   imports: [CommonModule, NgIcon],
-  viewProviders: [
-    provideIcons({
-      iconoirNavArrowUp,
-      iconoirNavArrowDown,
-      iconoirCart,
-      iconoirUndo,
-    }),
-  ],
+  viewProviders: [provideIcons({ iconoirCart, iconoirUndo })],
   template: `
     <div class="sheet-selector">
-      <h3>Chọn Tờ Vé</h3>
+      <p class="summary">
+        <strong>{{ sheets.length }} tờ · còn {{ freeCount }}</strong>
+        <span>· chạm một tờ để xem đủ số</span>
+      </p>
       <div class="sheets-grid">
         @for (sheet of sheets; track sheet.id) {
           @let color = getColor(sheet.colorGroup);
@@ -56,39 +47,42 @@ const COLOR_HEX: Record<string, { bg: string; border: string; text: string; name
           @let mine = isMine(sheet.id);
           @let expanded = previewSheetId === sheet.id;
           <div class="sheet-card"
+               [style.--c]="color.bg"
                [class.taken]="taken && !mine"
                [class.mine]="mine"
                [class.expanded]="expanded">
-            <button class="sheet-header"
-                    [style.background-color]="color.bg"
-                    [style.border-color]="color.border"
-                    [style.color]="color.text"
+            <button type="button" class="sheet-face"
+                    [attr.aria-expanded]="expanded"
                     (click)="togglePreview(sheet.id)">
-              <span class="sheet-number">Tờ {{ sheet.sheetNumber }}</span>
-              <span class="sheet-color">{{ color.nameVi }}</span>
-              @if (mine) {
-                <span class="sheet-status">Của bạn ✓</span>
-              } @else if (taken) {
-                @let buyer = getBuyer(sheet.id);
-                <div class="buyer-info">
-                  <div class="buyer-avatar">
+              <span class="sheet-header">
+                <span class="sheet-number">TỜ {{ sheet.sheetNumber }}</span>
+                <span class="sheet-color">{{ color.nameVi }}</span>
+              </span>
+              <span class="sheet-nums">
+                @for (n of previewNumbers(sheet); track $index) {
+                  <span>{{ n }}</span>
+                }
+              </span>
+              <span class="sheet-owner">
+                @if (taken) {
+                  @let buyer = getBuyer(sheet.id);
+                  <span class="buyer-avatar" [style.background-color]="avatarColor(buyer?.userId)">
                     @if (buyer?.avatarUrl) {
-                      <img [src]="buyer?.avatarUrl" [alt]="buyer?.displayName" />
+                      <img [src]="buyer?.avatarUrl" alt="" />
                     } @else {
-                      <span>{{ buyer?.displayName?.charAt(0) || '?' }}</span>
+                      {{ initials(buyer?.displayName) }}
                     }
-                  </div>
-                  <span class="buyer-name">{{ buyer?.displayName || 'Đã mua' }}</span>
-                </div>
-              } @else {
-                <span class="sheet-status">
-                  @if (expanded) {
-                    <ng-icon name="iconoirNavArrowUp" class="status-icon"></ng-icon> Thu gọn
+                  </span>
+                  @if (mine) {
+                    <strong class="buyer-name">Của bạn</strong>
                   } @else {
-                    <ng-icon name="iconoirNavArrowDown" class="status-icon"></ng-icon> Xem vé
+                    <strong class="buyer-name">{{ buyer?.displayName || 'Có người' }}</strong>
+                    <span class="buyer-note">lấy rồi</span>
                   }
-                </span>
-              }
+                } @else {
+                  <span class="free">Còn trống</span>
+                }
+              </span>
             </button>
 
             @if (expanded && sheet.tickets?.length) {
@@ -111,16 +105,15 @@ const COLOR_HEX: Record<string, { bg: string; border: string; text: string; name
                   </div>
                 }
                 @if (!taken && canPurchase) {
-                  <button class="btn-buy"
-                          [style.background-color]="color.bg"
+                  <button type="button" class="t-btn btn-buy"
                           (click)="onSelect(sheet); $event.stopPropagation()">
-                    <ng-icon name="iconoirCart" class="btn-icon"></ng-icon> Mua Tờ {{ sheet.sheetNumber }}
+                    <ng-icon name="iconoirCart"></ng-icon> Lấy tờ {{ sheet.sheetNumber }}
                   </button>
                 }
                 @if (mine && canPurchase) {
-                  <button class="btn-return"
+                  <button type="button" class="t-btn outline btn-return"
                           (click)="onReturn(sheet); $event.stopPropagation()">
-                    <ng-icon name="iconoirUndo" class="btn-icon"></ng-icon> Hoàn Tờ {{ sheet.sheetNumber }}
+                    <ng-icon name="iconoirUndo"></ng-icon> Trả tờ {{ sheet.sheetNumber }}
                   </button>
                 }
               </div>
@@ -131,188 +124,123 @@ const COLOR_HEX: Record<string, { bg: string; border: string; text: string; name
     </div>
   `,
   styles: [`
+    :host { display: block; }
     .sheet-selector {
-      margin-bottom: 16px;
+      container-type: inline-size;
+      max-width: 880px;
+      margin: 0 auto 16px;
+      color: var(--ink);
     }
-    .sheet-selector h3 {
-      margin: 0 0 12px 0;
-      font-size: 16px;
-      color: #E4E6EB;
-    }
+    .summary { margin-bottom: 8px; font-size: 12px; color: var(--muted); }
+    .summary strong { font-size: 14px; color: var(--ink); }
     .sheets-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-      gap: 8px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-auto-flow: row dense;
+      align-items: start;
+      gap: 6px;
+    }
+    @container (min-width: 600px) {
+      .sheets-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+      .sheet-nums { min-height: 40px; }
+      .sheet-face .sheet-header { min-height: 28px; }
+      .sheet-owner { min-height: 30px; }
     }
     .sheet-card {
-      border-radius: 8px;
+      --face: var(--card);
+      min-width: 0;
       overflow: hidden;
-      transition: all 0.3s;
+      background: var(--card);
+      border: 1px solid var(--c);
+      border-radius: 10px;
     }
-    .sheet-card.expanded {
-      grid-column: 1 / -1;
-    }
-    .sheet-card.taken {
-      opacity: 0.55;
-      filter: grayscale(0.3);
-    }
-    .sheet-card.mine {
-      box-shadow: 0 0 0 3px #00A400, 0 4px 12px rgba(0,164,0,0.4);
-    }
-    .sheet-header {
-      width: 100%;
-      padding: 10px 8px;
-      border: 2px solid;
-      border-radius: 8px;
-      cursor: pointer;
+    .sheet-card.mine { --face: var(--gold-soft); border: 2px solid var(--gold); background: var(--gold-soft); }
+    .sheet-card.expanded { grid-column: 1 / -1; }
+    .sheet-face {
       display: flex;
       flex-direction: column;
-      align-items: center;
-      gap: 2px;
-      transition: all 0.2s;
-      font-family: inherit;
+      width: 100%;
+      padding: 0;
+      border-radius: 0;
+      background: var(--face);
+      color: var(--ink);
     }
-    .sheet-card.expanded .sheet-header {
-      border-radius: 8px 8px 0 0;
-    }
-    .sheet-header:hover {
-      transform: translateY(-1px);
-      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-    }
-    .sheet-number {
-      font-weight: 700;
-      font-size: 14px;
-    }
-    .sheet-color {
-      font-size: 11px;
-      opacity: 0.9;
-    }
-    .sheet-status {
-      font-size: 10px;
-      margin-top: 2px;
-      font-weight: 600;
+    .sheet-header {
       display: flex;
       align-items: center;
-      gap: 3px;
+      justify-content: space-between;
+      gap: 6px;
+      min-height: 22px;
+      padding: 0 8px;
+      background: var(--c);
+      color: var(--card);
     }
-    .status-icon { font-size: 10px; }
-    .btn-icon { font-size: 14px;  }
+    .sheet-number { font-family: var(--font-num); font-size: 15px; font-weight: 700; white-space: nowrap; }
+    .sheet-color { font-size: 11px; font-weight: 600; white-space: nowrap; }
+    .sheet-nums {
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      min-height: 26px;
+      padding: 0 4px;
+      font-family: var(--font-num);
+      font-size: 17px;
+      font-weight: 700;
+      border-bottom: 1px solid var(--line);
+    }
+    .sheet-owner {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      min-height: 26px;
+      min-width: 0;
+      padding: 2px 6px;
+      font-size: 12px;
+    }
+    .free, .buyer-note { color: var(--muted); font-weight: 400; }
+    .buyer-note { font-size: 11px; white-space: nowrap; }
+    .buyer-avatar {
+      display: flex;
+      flex-shrink: 0;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      overflow: hidden;
+      border-radius: 50%;
+      color: var(--card);
+      font-size: 8px;
+      font-weight: 700;
+    }
+    .buyer-avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .buyer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .taken .sheet-header { background: color-mix(in srgb, var(--c) 45%, var(--card)); }
+    .taken .sheet-nums { color: #aea196; }
 
-    /* Ticket Preview */
+    /* Full sheet preview */
     .ticket-preview {
-      background: #242526;
-      border: 1px solid #3A3B3C;
-      border-top: none;
-      border-radius: 0 0 8px 8px;
-      padding: 12px;
       display: flex;
       flex-wrap: wrap;
-      gap: 12px;
       justify-content: center;
-    }
-    .ticket-mini {
-      background: #18191A;
-      border-radius: 6px;
+      gap: 8px;
       padding: 8px;
-      min-width: 200px;
+      background: var(--paper);
+      border-top: 1px solid var(--line);
     }
-    .ticket-label {
-      font-size: 12px;
-      font-weight: 600;
-      color: #B0B3B8;
-      margin-bottom: 6px;
-      text-align: center;
-    }
-    .ticket-grid {
-      border-collapse: collapse;
-      width: 100%;
-    }
+    .ticket-mini { flex: 1 1 260px; max-width: 360px; }
+    .ticket-label { margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+    .ticket-grid { width: 100%; table-layout: fixed; border-collapse: collapse; background: var(--card); }
     .ticket-grid td {
-      width: 11.1%;
-      height: 28px;
+      height: 30px;
       text-align: center;
-      font-size: 13px;
-      font-weight: 600;
-      border: 1px solid #3A3B3C;
-    }
-    .ticket-grid td.has-number {
-      background: #3A3B3C;
-      color: #E4E6EB;
-    }
-    .ticket-grid td.empty-cell {
-      background: transparent;
-      color: transparent;
-    }
-    .btn-buy {
-      width: 100%;
-      padding: 10px;
-      border: none;
-      border-radius: 6px;
-      color: white;
-      font-size: 15px;
+      font-family: var(--font-num);
+      font-size: 17px;
       font-weight: 700;
-      cursor: pointer;
-      font-family: inherit;
-      transition: all 0.2s;
-      margin-top: 4px;
+      border: 1px solid var(--line);
     }
-    .btn-buy:hover {
-      filter: brightness(1.1);
-    }
-    .btn-return {
-      width: 100%;
-      padding: 10px;
-      border: none;
-      border-radius: 6px;
-      background: #FF4444;
-      color: white;
-      font-size: 14px;
-      font-weight: 700;
-      cursor: pointer;
-      font-family: inherit;
-      transition: all 0.2s;
-      margin-top: 4px;
-    }
-    .btn-return:hover {
-      background:rgb(255, 57, 57);
-    }
-
-    /* Buyer info on taken sheets */
-    .buyer-info {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      margin-top: 3px;
-    }
-    .buyer-avatar {
-      width: 18px;
-      height: 18px;
-      border-radius: 50%;
-      background: rgba(255,255,255,0.3);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      overflow: hidden;
-    }
-    .buyer-avatar img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      border-radius: 50%;
-    }
-    .buyer-avatar span {
-      font-size: 9px;
-      font-weight: 700;
-    }
-    .buyer-name {
-      font-size: 10px;
-      font-weight: 600;
-      max-width: 80px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
+    .ticket-grid td.empty-cell { background: color-mix(in srgb, var(--c) 14%, var(--card)); }
+    .btn-buy, .btn-return { flex: 1 1 100%; max-width: 360px; }
   `],
 })
 export class SheetSelectorComponent {
@@ -326,6 +254,19 @@ export class SheetSelectorComponent {
   @Output() sheetReturned = new EventEmitter<SheetInfo>();
 
   previewSheetId: number | null = null;
+
+  readonly avatarColor = avatarColor;
+  readonly initials = initials;
+
+  get freeCount(): number {
+    return this.sheets.filter((sheet) => !this.isTaken(sheet.id)).length;
+  }
+
+  /** First row of the first ticket, shown on the closed card. */
+  previewNumbers(sheet: SheetInfo): number[] {
+    const row = sheet.tickets?.[0]?.rows?.[0] ?? [];
+    return row.filter((n): n is number => n !== null && n !== 0);
+  }
 
   getColor(colorGroup: string) {
     return COLOR_HEX[colorGroup] || COLOR_HEX['blue'];

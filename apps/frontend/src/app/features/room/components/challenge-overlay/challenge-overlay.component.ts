@@ -13,9 +13,10 @@ interface CardState {
   standalone: true,
   imports: [CommonModule],
   template: `
-    <div class="challenge-backdrop">
-      <div class="challenge-card">
-        <div class="challenge-header">Thử Thách Bốc Bài</div>
+    <div class="t-overlay challenge-backdrop">
+      <div class="t-dialog challenge-card" role="dialog" aria-label="Thử thách bốc bài">
+        <h2 class="t-title challenge-header">{{ participants.length }} người cùng Kinh!</h2>
+        <p class="challenge-rule">Mỗi người bốc 1 lá. Lá lớn hơn thắng.</p>
 
         <!-- Participants -->
         <div class="participants-row">
@@ -28,7 +29,9 @@ interface CardState {
                   <span>{{ p.displayName?.charAt(0)?.toUpperCase() || '?' }}</span>
                 }
                 @if (hasParticipantPicked(p.userId)) {
-                  <span class="pick-check">&#10003;</span>
+                  <span class="pick-check">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
+                  </span>
                 }
               </div>
               <span class="participant-name">{{ p.displayName }}</span>
@@ -44,7 +47,7 @@ interface CardState {
           <div class="countdown-bar">
             <div class="countdown-fill" [style.width.%]="countdownPercent()"></div>
           </div>
-          <div class="countdown-text">{{ countdownSeconds() }}s</div>
+          <div class="countdown-text t-num">Còn {{ countdownSeconds() }} giây</div>
         }
 
         <!-- Cards Grid -->
@@ -89,8 +92,8 @@ interface CardState {
                   <span class="card-picked-by">{{ card.pickedBy }}</span>
                 </div>
               } @else {
-                <!-- Unpicked -->
-                <span class="card-question">?</span>
+                <!-- Unpicked: card back -->
+                <svg class="card-back" viewBox="0 0 24 24" fill="currentColor" aria-label="Lá úp"><circle cx="12" cy="5.5" r="4.2" /><circle cx="18.2" cy="10" r="4.2" /><circle cx="15.8" cy="17.3" r="4.2" /><circle cx="8.2" cy="17.3" r="4.2" /><circle cx="5.8" cy="10" r="4.2" /><circle cx="12" cy="12" r="3" fill="var(--red)" /></svg>
               }
             </button>
           }
@@ -110,263 +113,73 @@ interface CardState {
     </div>
   `,
   styles: [`
-    .challenge-backdrop {
-      position: fixed;
-      top: 0; left: 0; right: 0; bottom: 0;
-      background: rgba(0, 0, 0, 0.85);
-      z-index: 2500;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      animation: fadeIn 0.3s ease-out;
-    }
+    .challenge-backdrop { z-index: 2500; justify-content: center; align-items: center; padding: 16px; animation: fadeIn 0.3s ease-out; }
     .challenge-card {
-      background: linear-gradient(145deg, #242526, #1a1a1b);
-      border: 2px solid #9B59B6;
-      border-radius: 16px;
-      padding: 24px;
-      text-align: center;
-      max-width: 440px;
-      width: 92%;
-      max-height: 90vh;
-      overflow-y: auto;
-      box-shadow: 0 0 60px rgba(155, 89, 182, 0.3), 0 12px 40px rgba(0, 0, 0, 0.5);
-      animation: scaleIn 0.3s ease-out;
+      width: 100%; max-width: 420px; border-radius: 22px; padding: 18px 14px; gap: 10px;
+      text-align: center; animation: scaleIn 0.3s ease-out;
     }
-    .challenge-header {
-      font-size: 22px;
-      font-weight: 800;
-      color: #9B59B6;
-      text-transform: uppercase;
-      letter-spacing: 3px;
-      margin-bottom: 16px;
-      text-shadow: 0 0 20px rgba(155, 89, 182, 0.5);
-    }
+    .challenge-card > * { flex-shrink: 0; }
+    .challenge-header { font-size: 25px; line-height: 1.25; color: var(--red); }
+    .challenge-rule { font-size: 13px; color: var(--muted); }
 
     /* Participants */
-    .participants-row {
-      display: flex;
-      justify-content: center;
-      gap: 20px;
-      margin-bottom: 16px;
-      flex-wrap: wrap;
-    }
-    .participant {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 4px;
-      opacity: 0.6;
-      transition: all 0.3s;
-    }
-    .participant.picked { opacity: 1; }
-    .participant.winner {
-      opacity: 1;
-      filter: drop-shadow(0 0 8px rgba(255, 215, 0, 0.6));
-    }
+    .participants-row { display: flex; justify-content: center; flex-wrap: wrap; gap: 14px; }
+    .participant { display: flex; flex-direction: column; align-items: center; gap: 2px; opacity: 0.7; transition: opacity 0.3s; }
+    .participant.picked, .participant.winner { opacity: 1; }
     .participant-avatar {
-      width: 48px;
-      height: 48px;
-      border-radius: 50%;
-      background: #3A3B3C;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
-      position: relative;
-      border: 2px solid #4E4F50;
+      width: 40px; height: 40px; border-radius: 50%; position: relative;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--red); color: #fff; font-weight: 700; border: 2px solid var(--line);
     }
-    .participant.picked .participant-avatar { border-color: #9B59B6; }
-    .participant.winner .participant-avatar { border-color: #FFD700; }
-    .participant-avatar img { width: 100%; height: 100%; object-fit: cover; }
-    .participant-avatar > span:not(.pick-check) { color: #E4E6EB; font-size: 20px; font-weight: 700; }
+    .participant.picked .participant-avatar { border-color: var(--red); }
+    .participant.winner .participant-avatar { border: 3px solid var(--gold); }
+    .participant-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
     .pick-check {
-      position: absolute;
-      bottom: -2px;
-      right: -2px;
-      width: 18px;
-      height: 18px;
-      border-radius: 50%;
-      background: #00A400;
-      color: white;
-      font-size: 11px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      position: absolute; bottom: -4px; right: -4px; width: 18px; height: 18px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center; background: var(--green); color: #fff;
     }
-    .participant-name {
-      font-size: 12px;
-      color: #B0B3B8;
-      max-width: 80px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .participant-value {
-      font-size: 14px;
-      font-weight: 700;
-      color: #FFD700;
-    }
+    .participant-name { max-width: 80px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .participant-value { font-family: var(--font-num); font-weight: 700; font-size: 18px; color: var(--red); }
 
     /* Countdown */
-    .countdown-bar {
-      height: 4px;
-      background: #3A3B3C;
-      border-radius: 2px;
-      margin-bottom: 4px;
-      overflow: hidden;
-    }
-    .countdown-fill {
-      height: 100%;
-      background: linear-gradient(90deg, #9B59B6, #E94560);
-      border-radius: 2px;
-      transition: width 1s linear;
-    }
-    .countdown-text {
-      font-size: 12px;
-      color: #B0B3B8;
-      margin-bottom: 12px;
-    }
+    .countdown-bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+    .countdown-fill { height: 100%; background: var(--red); transition: width 1s linear; }
+    .countdown-text { font-size: 20px; }
 
-    /* Cards Grid */
-    .cards-grid {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 8px;
-      margin-bottom: 16px;
-    }
+    /* Cards */
+    .cards-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
     .card-slot {
-      aspect-ratio: 3/4;
-      border-radius: 8px;
-      border: 2px solid #4E4F50;
-      background: linear-gradient(145deg, #3A3B3C, #2C2D2E);
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 4px;
-      transition: all 0.3s;
-      font-family: inherit;
-      padding: 4px;
+      aspect-ratio: 3 / 4; min-width: 0; padding: 2px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+      border: 3px solid var(--gold); border-radius: 10px; background: var(--red); color: var(--gold);
+      font-family: inherit; transition: transform 0.2s;
     }
-    .card-slot:not(:disabled):hover {
-      border-color: #9B59B6;
-      background: linear-gradient(145deg, #4A4B4C, #3A3B3C);
-      transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgba(155, 89, 182, 0.3);
-    }
-    .card-slot:disabled {
-      cursor: default;
-    }
-    .card-slot.picked {
-      border-color: #65676B;
-      background: #2C2D2E;
-    }
-    .card-slot.my-pick {
-      border-color: #9B59B6;
-      background: linear-gradient(145deg, rgba(155, 89, 182, 0.2), rgba(155, 89, 182, 0.1));
-      box-shadow: 0 0 12px rgba(155, 89, 182, 0.3);
-    }
-    .card-slot.revealed {
-      border-color: #4E4F50;
-      animation: cardFlip 0.5s ease-out;
-    }
-    .card-slot.winner-card {
-      border-color: #FFD700 !important;
-      background: linear-gradient(145deg, rgba(255, 215, 0, 0.15), rgba(255, 215, 0, 0.05)) !important;
-      box-shadow: 0 0 16px rgba(255, 215, 0, 0.3);
-    }
-    .card-question {
-      font-size: 24px;
-      font-weight: 700;
-      color: #65676B;
-    }
-    .card-value {
-      font-size: 20px;
-      font-weight: 800;
-      color: #E4E6EB;
-    }
-    .card-value.my-value { color: #9B59B6; }
-    .card-picked-info, .card-picker-info {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 2px;
-      max-width: 100%;
-      overflow: hidden;
-    }
+    .card-slot:not(:disabled):hover { transform: translateY(-2px); }
+    .card-slot:disabled { opacity: 1; cursor: default; }
+    .card-slot.picked, .card-slot.my-pick { background: var(--card); color: var(--red); }
+    .card-slot.my-pick { box-shadow: 0 0 0 3px var(--green); }
+    .card-slot.revealed { background: var(--card); color: var(--ink); border-color: var(--line); animation: cardFlip 0.5s ease-out; }
+    .card-slot.winner-card { background: var(--gold-soft); border-color: var(--gold); box-shadow: 0 0 0 3px var(--red); }
+    .card-back { width: 56%; max-width: 36px; }
+    .card-value { font-family: var(--font-num); font-weight: 700; font-size: 26px; color: var(--red); }
+    .card-picked-info, .card-picker-info { display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: 100%; overflow: hidden; }
     .card-picked-avatar, .card-picker-avatar {
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      overflow: hidden;
-      flex-shrink: 0;
-      background: #4E4F50;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--red); color: #fff; font-size: 10px; font-weight: 700;
     }
-    .card-picked-avatar img, .card-picker-avatar img {
-      width: 100%; height: 100%; object-fit: cover;
-    }
-    .card-picked-avatar span, .card-picker-avatar span {
-      color: #E4E6EB; font-size: 10px; font-weight: 700;
-    }
+    .card-picked-avatar img, .card-picker-avatar img { width: 100%; height: 100%; object-fit: cover; }
     .card-picked-by, .card-picker {
-      font-size: 9px;
-      color: #B0B3B8;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      max-width: 50px;
-      padding: 0 2px;
+      max-width: 100%; font-size: 9px; color: var(--muted);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
 
-    /* Result */
-    .result-section {
-      margin-top: 8px;
-    }
-    .result-winner {
-      font-size: 18px;
-      font-weight: 700;
-      color: #FFD700;
-      text-shadow: 0 0 12px rgba(255, 215, 0, 0.4);
-      animation: pulse 2s ease-in-out infinite;
-    }
+    .result-winner { font-family: var(--font-head); font-size: 20px; color: var(--green); }
+    .spectator-text { font-size: 13px; color: var(--muted); }
 
-    .spectator-text {
-      color: #B0B3B8;
-      font-size: 13px;
-      margin-top: 8px;
-    }
-
-    @keyframes fadeIn {
-      from { opacity: 0; }
-      to { opacity: 1; }
-    }
-    @keyframes scaleIn {
-      from { opacity: 0; transform: scale(0.85); }
-      to { opacity: 1; transform: scale(1); }
-    }
-    @keyframes cardFlip {
-      0% { transform: rotateY(0deg); }
-      50% { transform: rotateY(90deg); }
-      100% { transform: rotateY(0deg); }
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.7; }
-    }
-
-    @media (max-width: 420px) {
-      .challenge-card { padding: 16px; }
-      .challenge-header { font-size: 18px; letter-spacing: 2px; }
-      .participant-avatar { width: 40px; height: 40px; }
-      .cards-grid { gap: 6px; }
-      .card-question { font-size: 20px; }
-      .card-value { font-size: 16px; }
-    }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes scaleIn { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: scale(1); } }
+    @keyframes cardFlip { 0%, 100% { transform: rotateY(0deg); } 50% { transform: rotateY(90deg); } }
   `],
 })
 export class ChallengeOverlayComponent implements OnInit, OnDestroy {

@@ -1,4 +1,4 @@
-import { IsString, IsEmail, IsEnum, IsOptional, MinLength, MaxLength } from 'class-validator';
+import { IsString, IsEmail, IsEnum, IsBoolean, IsOptional, MinLength, MaxLength } from 'class-validator';
 
 export class AdminCreateUserDto {
   @IsString()
@@ -66,5 +66,6 @@ export class ResetPasswordDto {
 }
 
 export class BanUserDto {
+  @IsBoolean()
   banned: boolean;
 }

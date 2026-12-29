@@ -29,6 +29,7 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/room/room.component').then((m) => m.RoomComponent),
     canActivate: [authGuard],
+    canDeactivate: [(room: { canLeave(): boolean | Promise<boolean> }) => room.canLeave()],
   },
   {
     path: 'admin',

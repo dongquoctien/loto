@@ -18,6 +18,8 @@ export class YoutubePlayerService {
   isPlaying = signal(false);
   isLoaded = signal(false);
   currentVideoId = signal<string | null>(null);
+  /** The player's choice; it outlives the player, which is rebuilt between games and rooms. */
+  muted = signal(false);
 
   constructor() {
     this.loadYouTubeAPI();
@@ -122,6 +124,7 @@ export class YoutubePlayerService {
         onReady: (event: YT.PlayerEvent) => {
           console.log('[YouTubePlayer] Player ready');
           // Use device default volume (100%)
+          if (this.muted()) event.target.mute();
           event.target.playVideo();
           this.isLoaded.set(true);
           this.isPlaying.set(true);
@@ -187,6 +190,7 @@ export class YoutubePlayerService {
   }
 
   mute(): void {
+    this.muted.set(true);
     if (this.player) {
       try {
         this.player.mute();
@@ -197,6 +201,7 @@ export class YoutubePlayerService {
   }
 
   unmute(): void {
+    this.muted.set(false);
     if (this.player) {
       try {
         this.player.unMute();

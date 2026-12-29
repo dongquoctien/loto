@@ -1,196 +1,120 @@
-import { Component, signal, input, output, computed, inject } from '@angular/core';
-import { CommonModule, CurrencyPipe, NgClass } from '@angular/common';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  iconoirXmark,
-  iconoirTrophy,
-  iconoirUser,
-  iconoirArrowUp,
-  iconoirArrowDown,
-  iconoirGroup,
-} from '@ng-icons/iconoir';
-import { PersonalReport, RoomReport, PlayerDebt, RoomReportPlayer } from '@loto/shared';
+import { Component, output, signal, computed, inject } from '@angular/core';
 import { ReportService } from '../../../../core/services/report.service';
+import { AuthService } from '../../../../core/services/auth.service';
+import { netByCounterpart, settle } from './settlement';
 
 type TabType = 'personal' | 'room';
+
+const AVATAR_COLORS = ['#6a4c93', '#1f5d3a', '#1f4e79', '#c75a12', '#9e1b16'];
 
 @Component({
   selector: 'app-report-dialog',
   standalone: true,
-  imports: [CommonModule, NgIcon],
-  viewProviders: [
-    provideIcons({
-      iconoirXmark,
-      iconoirTrophy,
-      iconoirUser,
-      iconoirArrowUp,
-      iconoirArrowDown,
-      iconoirGroup,
-    }),
-  ],
   template: `
-    <div class="dialog-backdrop" (click)="onBackdropClick($event)">
-      <div class="dialog-container">
-        <div class="dialog-header">
-          <h2>Báo Cáo Thống Kê</h2>
-          <button class="close-btn" (click)="close.emit()">
-            <ng-icon name="iconoirXmark"></ng-icon>
-          </button>
-        </div>
+    <div class="page" role="dialog" aria-modal="true" aria-label="Tất toán">
+      <header class="t-header page-header">
+        <button type="button" class="back-btn" (click)="close.emit()" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+        </button>
+        <h2 class="t-title">Tất toán</h2>
+        @if (reportService.roomReport(); as room) {
+          <div class="room-meta">
+            <span class="room-name">{{ room.roomName }} · {{ room.totalGames }} ván</span>
+            <span class="room-price">{{ money(room.pricePerSheet) }}/tờ</span>
+          </div>
+        }
+      </header>
 
-        <div class="tab-bar">
-          <button
-            class="tab-btn"
-            [class.active]="activeTab() === 'personal'"
-            (click)="activeTab.set('personal')"
-          >
-            <ng-icon name="iconoirUser"></ng-icon>
-            Cá Nhân
-          </button>
-          <button
-            class="tab-btn"
-            [class.active]="activeTab() === 'room'"
-            (click)="activeTab.set('room')"
-          >
-            <ng-icon name="iconoirGroup"></ng-icon>
-            Xếp Hạng
-          </button>
-        </div>
+      <div class="page-body">
+        <div class="layout" [class.group]="activeTab() === 'room'">
+          <div class="tabs" role="tablist">
+            <button type="button" role="tab" class="tab-btn" [class.active]="activeTab() === 'personal'" [attr.aria-selected]="activeTab() === 'personal'" (click)="activeTab.set('personal')">Của tôi</button>
+            <button type="button" role="tab" class="tab-btn" [class.active]="activeTab() === 'room'" [attr.aria-selected]="activeTab() === 'room'" (click)="activeTab.set('room')">Cả nhóm</button>
+          </div>
 
-        <div class="dialog-content">
           @if (reportService.loading()) {
-            <div class="loading-state">
+            <div class="state">
               <div class="spinner"></div>
               <p>Đang tải báo cáo...</p>
             </div>
           } @else if (reportService.error()) {
-            <div class="error-state">
+            <div class="state error">
               <p>{{ reportService.error() }}</p>
             </div>
+          } @else if (activeTab() === 'personal') {
+            @if (reportService.personalReport(); as report) {
+              <div class="side">
+                <div class="hero">
+                  <span class="hero-label">{{ heroLabel(report.gamesPlayed, report.totalProfit) }}</span>
+                  <span class="hero-value t-num">{{ signed(report.totalProfit) }}</span>
+                  <span class="hero-sub">Thắng {{ report.totalWins }} · Thua {{ report.totalLosses }}</span>
+                </div>
+              </div>
+
+              <div class="main">
+                @for (line of myLines(); track line.userId) {
+                  <div class="row t-card">
+                    @if (line.avatarUrl) {
+                      <img [src]="line.avatarUrl" alt="" class="av" />
+                    } @else {
+                      <span class="av" [style.background]="color(line.userId)">{{ initial(line.displayName) }}</span>
+                    }
+                    <div class="who">
+                      <span class="name">{{ line.displayName }}</span>
+                      <span class="sub">Ăn {{ money(line.owedToMe) }} ({{ line.owedToMeCount }} tờ) · nợ {{ money(line.iOwe) }} ({{ line.iOweCount }} ván)</span>
+                    </div>
+                    <span class="amount t-num" [class.plus]="line.net > 0" [class.minus]="line.net < 0">{{ signed(line.net) }}</span>
+                  </div>
+                } @empty {
+                  <div class="state"><p>Chưa có dữ liệu thống kê. Hãy chơi một vài ván!</p></div>
+                }
+                @if (myLines().length > 0) {
+                  <p class="note">Dòng xanh: họ đưa bạn. Dòng đỏ: bạn đưa họ.</p>
+                  <p class="note">Tính trên mọi ván đã xong, chưa trừ khoản đã đánh dấu trả trong chat.</p>
+                }
+              </div>
+            }
           } @else {
-            @if (activeTab() === 'personal') {
-              @if (reportService.personalReport(); as report) {
-                <div class="personal-report">
-                  <div class="summary-cards">
-                    <div class="summary-card" [class.positive]="report.totalProfit > 0" [class.negative]="report.totalProfit < 0">
-                      <div class="card-icon">
-                        <ng-icon [name]="report.totalProfit >= 0 ? 'iconoirArrowUp' : 'iconoirArrowDown'"></ng-icon>
-                      </div>
-                      <div class="card-content">
-                        <span class="card-label">Tổng Lợi Nhuận</span>
-                        <span class="card-value">{{ formatMoney(report.totalProfit) }}</span>
-                      </div>
-                    </div>
-                    <div class="summary-card wins">
-                      <div class="card-icon">
-                        <ng-icon name="iconoirTrophy"></ng-icon>
-                      </div>
-                      <div class="card-content">
-                        <span class="card-label">Thắng / Thua</span>
-                        <span class="card-value">{{ report.totalWins }} / {{ report.totalLosses }}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  @if (report.owedToMe.length > 0) {
-                    <div class="debt-section">
-                      <h3 class="section-title positive-title">
-                        <ng-icon name="iconoirArrowUp"></ng-icon>
-                        Người Nợ Bạn
-                      </h3>
-                      <div class="debt-list">
-                        @for (debt of report.owedToMe; track debt.userId) {
-                          <div class="debt-item">
-                            <div class="debt-user">
-                              @if (debt.avatarUrl) {
-                                <img [src]="debt.avatarUrl" [alt]="debt.displayName" class="avatar" />
-                              } @else {
-                                <div class="avatar-placeholder">{{ debt.displayName.charAt(0) }}</div>
-                              }
-                              <div class="debt-info">
-                                <span class="debt-name">{{ debt.displayName }}</span>
-                                <span class="debt-games">{{ debt.gameCount }} ván</span>
-                              </div>
-                            </div>
-                            <span class="debt-amount positive">+{{ formatMoney(debt.amount) }}</span>
-                          </div>
-                        }
-                      </div>
-                    </div>
-                  }
-
-                  @if (report.iOwe.length > 0) {
-                    <div class="debt-section">
-                      <h3 class="section-title negative-title">
-                        <ng-icon name="iconoirArrowDown"></ng-icon>
-                        Bạn Nợ
-                      </h3>
-                      <div class="debt-list">
-                        @for (debt of report.iOwe; track debt.userId) {
-                          <div class="debt-item">
-                            <div class="debt-user">
-                              @if (debt.avatarUrl) {
-                                <img [src]="debt.avatarUrl" [alt]="debt.displayName" class="avatar" />
-                              } @else {
-                                <div class="avatar-placeholder">{{ debt.displayName.charAt(0) }}</div>
-                              }
-                              <div class="debt-info">
-                                <span class="debt-name">{{ debt.displayName }}</span>
-                                <span class="debt-games">{{ debt.gameCount }} ván</span>
-                              </div>
-                            </div>
-                            <span class="debt-amount negative">-{{ formatMoney(debt.amount) }}</span>
-                          </div>
-                        }
-                      </div>
-                    </div>
-                  }
-
-                  @if (report.owedToMe.length === 0 && report.iOwe.length === 0) {
-                    <div class="empty-state">
-                      <p>Chưa có dữ liệu thống kê. Hãy chơi một vài ván!</p>
-                    </div>
-                  }
-                </div>
-              }
-            } @else {
-              @if (reportService.roomReport(); as report) {
-                <div class="room-report">
-                  <div class="room-info">
-                    <span class="room-name">{{ report.roomName }}</span>
-                    <span class="room-stats">{{ report.totalGames }} ván • {{ formatMoney(report.pricePerSheet) }}/tờ</span>
-                  </div>
-
-                  @if (report.players.length > 0) {
-                    <div class="leaderboard">
-                      @for (player of report.players; track player.userId; let i = $index) {
-                        <div class="leaderboard-item" [class.top-3]="i < 3">
-                          <span class="rank" [class.gold]="i === 0" [class.silver]="i === 1" [class.bronze]="i === 2">
-                            {{ i + 1 }}
-                          </span>
-                          <div class="player-info">
-                            @if (player.avatarUrl) {
-                              <img [src]="player.avatarUrl" [alt]="player.displayName" class="avatar" />
-                            } @else {
-                              <div class="avatar-placeholder">{{ player.displayName.charAt(0) }}</div>
-                            }
-                            <div class="player-details">
-                              <span class="player-name">{{ player.displayName }}</span>
-                              <span class="player-stats">{{ player.wins }}W / {{ player.losses }}L • {{ player.gamesPlayed }} ván</span>
-                            </div>
-                          </div>
-                          <span class="player-profit" [class.positive]="player.totalProfit > 0" [class.negative]="player.totalProfit < 0">
-                            {{ player.totalProfit >= 0 ? '+' : '' }}{{ formatMoney(player.totalProfit) }}
-                          </span>
-                        </div>
+            @if (reportService.roomReport(); as report) {
+              @if (report.players.length > 0) {
+                <section class="people">
+                  <h3>Mỗi người một dòng</h3>
+                  @for (player of report.players; track player.userId) {
+                    <div class="row">
+                      @if (player.avatarUrl) {
+                        <img [src]="player.avatarUrl" alt="" class="av" />
+                      } @else {
+                        <span class="av" [style.background]="color(player.userId)">{{ initial(player.displayName) }}</span>
                       }
-                    </div>
-                  } @else {
-                    <div class="empty-state">
-                      <p>Chưa có dữ liệu thống kê. Hãy chơi một vài ván!</p>
+                      <div class="who">
+                        <span class="name">{{ nameOf(player.userId) }}</span>
+                        <span class="sub">{{ role(player.totalProfit) }} · thắng {{ player.wins }}, thua {{ player.losses }} · {{ player.gamesPlayed }} ván</span>
+                      </div>
+                      <span class="amount t-num" [class.plus]="player.totalProfit > 0" [class.minus]="player.totalProfit < 0">{{ signed(player.totalProfit) }}</span>
                     </div>
                   }
-                </div>
+                </section>
+
+                <section class="transfers">
+                  @if (!settlement().balanced) {
+                    <p class="note warn">Số dư cả nhóm không khớp nhau nên chưa gợi ý được cách chuyển.</p>
+                  } @else if (settlement().transfers.length === 0) {
+                    <h3>Không ai phải chuyển</h3>
+                  } @else {
+                    <h3>Chuyển {{ settlement().transfers.length }} lần là xong</h3>
+                    @for (t of settlement().transfers; track t.fromId + '-' + t.toId) {
+                      <div class="transfer t-card" [class.mine]="t.fromId === myId() || t.toId === myId()">
+                        <span class="av small" [style.background]="color(t.fromId)">{{ initial(playerName(t.fromId)) }}</span>
+                        <span class="route">{{ nameOf(t.fromId) }} → <strong>{{ nameOf(t.toId) }}</strong></span>
+                        <span class="amount t-num">{{ money(t.amount) }}</span>
+                      </div>
+                    }
+                    <p class="note">Chuyển theo danh sách này thay cho mục "Của tôi", đừng trả cả hai.</p>
+                    <p class="note">Tính trên mọi ván đã xong, chưa trừ khoản đã đánh dấu trả trong chat.</p>
+                  }
+                </section>
+              } @else {
+                <div class="state"><p>Chưa có dữ liệu thống kê. Hãy chơi một vài ván!</p></div>
               }
             }
           }
@@ -199,424 +123,86 @@ type TabType = 'personal' | 'room';
     </div>
   `,
   styles: [`
-    .dialog-backdrop {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background: rgba(0, 0, 0, 0.7);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 1000;
-      padding: 1rem;
+    .page {
+      position: fixed; inset: 0; z-index: 1000;
+      display: flex; flex-direction: column;
+      background: var(--paper); color: var(--ink);
+    }
+    .page-header { flex-shrink: 0; min-height: 64px; }
+    .page-header h2 { font-size: 22px; white-space: nowrap; }
+    .back-btn {
+      width: 44px; height: 44px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center; color: var(--card);
+    }
+    .room-meta { margin-left: auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-end; font-size: 12px; }
+    .room-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .room-price { opacity: 0.8; }
+
+    .page-body { flex: 1; min-height: 0; overflow-y: auto; }
+    .layout {
+      display: flex; flex-direction: column; gap: 12px;
+      padding: 14px 12px calc(20px + env(safe-area-inset-bottom));
+      max-width: 560px; margin: 0 auto;
     }
 
-    .dialog-container {
-      background: #242526;
-      border-radius: 16px;
-      width: 100%;
-      max-width: 500px;
-      max-height: 80vh;
-      display: flex;
-      flex-direction: column;
-      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+    .tabs { display: flex; gap: 8px; }
+    .tab-btn { flex: 1; min-height: 44px; border-radius: 22px; font-weight: 700; font-size: 14px; color: var(--ink); }
+    .tab-btn.active { background: var(--red); color: var(--gold); }
+
+    .hero {
+      display: flex; flex-direction: column; align-items: center; text-align: center;
+      padding: 14px; border-radius: var(--radius-card);
+      background: var(--red-deep); color: var(--card);
     }
+    .hero-label, .hero-sub { font-size: 13px; }
+    .hero-value { font-size: 44px; line-height: 1.15; color: var(--gold); }
 
-    .dialog-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 1rem 1.25rem;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    .main, .people, .transfers { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    h3 { font-size: 15px; font-weight: 700; }
 
-      h2 {
-        margin: 0;
-        font-size: 1.25rem;
-        font-weight: 600;
-        color: #fff;
-      }
-
-      .close-btn {
-        background: transparent;
-        border: none;
-        color: #888;
-        cursor: pointer;
-        padding: 0.5rem;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        border-radius: 8px;
-        transition: all 0.2s;
-
-        &:hover {
-          background: rgba(255, 255, 255, 0.1);
-          color: #fff;
-        }
-
-        ng-icon {
-          font-size: 1.25rem;
-        }
-      }
+    .row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+    .av {
+      width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; object-fit: cover;
+      display: flex; align-items: center; justify-content: center;
+      color: #fff; font-weight: 700; font-size: 13px;
     }
+    .av.small { width: 30px; height: 30px; font-size: 11px; }
+    .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .name { font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sub { font-size: 11px; color: var(--muted); }
+    .amount { font-size: 21px; white-space: nowrap; }
+    .plus { color: var(--green); }
+    .minus { color: var(--red); }
 
-    .tab-bar {
-      display: flex;
-      padding: 0.75rem;
-      gap: 0.5rem;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-    }
+    .transfer { display: flex; align-items: center; gap: 10px; padding: 10px 12px; min-height: 52px; }
+    .transfer.mine { border: 2px solid var(--gold); }
+    .route { flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
 
-    .tab-btn {
-      flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.5rem;
-      padding: 0.75rem 1rem;
-      background: transparent;
-      border: none;
-      border-radius: 8px;
-      color: #888;
-      font-size: 0.9rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: all 0.2s;
+    .note { font-size: 12px; color: var(--muted); text-align: center; }
+    .note.warn { color: var(--red); }
 
-      &:hover {
-        background: rgba(255, 255, 255, 0.05);
-        color: #aaa;
-      }
-
-      &.active {
-        background: linear-gradient(135deg, #4a9eff 0%, #6366f1 100%);
-        color: #fff;
-      }
-
-      ng-icon {
-        font-size: 1rem;
-      }
-    }
-
-    .dialog-content {
-      flex: 1;
-      overflow-y: auto;
-      padding: 1rem;
-    }
-
-    .loading-state, .error-state, .empty-state {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 3rem 1rem;
-      color: #888;
-      text-align: center;
-    }
-
+    .state { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 40px 16px; color: var(--muted); text-align: center; }
+    .state.error { color: var(--red); }
     .spinner {
-      width: 40px;
-      height: 40px;
-      border: 3px solid rgba(255, 255, 255, 0.1);
-      border-top-color: #4a9eff;
-      border-radius: 50%;
+      width: 40px; height: 40px; border-radius: 50%;
+      border: 3px solid var(--line); border-top-color: var(--red);
       animation: spin 0.8s linear infinite;
-      margin-bottom: 1rem;
     }
+    @keyframes spin { to { transform: rotate(360deg); } }
 
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-
-    .summary-cards {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 0.75rem;
-      margin-bottom: 1.25rem;
-    }
-
-    .summary-card {
-      background: rgba(255, 255, 255, 0.05);
-      border-radius: 12px;
-      padding: 1rem;
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-
-      .card-icon {
-        width: 40px;
-        height: 40px;
-        border-radius: 10px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: rgba(255, 255, 255, 0.1);
-
-        ng-icon {
-          font-size: 1.25rem;
-          color: #888;
-        }
+    @media (min-width: 768px) {
+      .layout {
+        display: grid; align-content: start; align-items: start;
+        grid-template-columns: minmax(0, 18rem) minmax(0, 26rem);
+        grid-template-rows: auto auto 1fr; justify-content: center; max-width: none; column-gap: 16px; padding: 16px 24px 24px;
       }
-
-      .card-content {
-        display: flex;
-        flex-direction: column;
-        gap: 0.25rem;
-      }
-
-      .card-label {
-        font-size: 0.75rem;
-        color: #888;
-      }
-
-      .card-value {
-        font-size: 1rem;
-        font-weight: 600;
-        color: #fff;
-      }
-
-      &.positive {
-        .card-icon {
-          background: rgba(34, 197, 94, 0.2);
-          ng-icon { color: #22c55e; }
-        }
-        .card-value { color: #22c55e; }
-      }
-
-      &.negative {
-        .card-icon {
-          background: rgba(239, 68, 68, 0.2);
-          ng-icon { color: #ef4444; }
-        }
-        .card-value { color: #ef4444; }
-      }
-
-      &.wins {
-        .card-icon {
-          background: rgba(234, 179, 8, 0.2);
-          ng-icon { color: #eab308; }
-        }
-      }
-    }
-
-    .debt-section {
-      margin-bottom: 1.25rem;
-    }
-
-    .section-title {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      font-size: 0.9rem;
-      font-weight: 600;
-      margin: 0 0 0.75rem;
-      padding-bottom: 0.5rem;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-
-      ng-icon {
-        font-size: 1rem;
-      }
-
-      &.positive-title {
-        color: #22c55e;
-      }
-
-      &.negative-title {
-        color: #ef4444;
-      }
-    }
-
-    .debt-list {
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-    }
-
-    .debt-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0.75rem;
-      background: rgba(255, 255, 255, 0.03);
-      border-radius: 10px;
-    }
-
-    .debt-user {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-    }
-
-    .avatar {
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      object-fit: cover;
-    }
-
-    .avatar-placeholder {
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, #4a9eff 0%, #6366f1 100%);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 0.9rem;
-      font-weight: 600;
-      color: #fff;
-    }
-
-    .debt-info {
-      display: flex;
-      flex-direction: column;
-      gap: 0.125rem;
-    }
-
-    .debt-name {
-      font-size: 0.9rem;
-      font-weight: 500;
-      color: #fff;
-    }
-
-    .debt-games {
-      font-size: 0.75rem;
-      color: #888;
-    }
-
-    .debt-amount {
-      font-size: 0.95rem;
-      font-weight: 600;
-
-      &.positive {
-        color: #22c55e;
-      }
-
-      &.negative {
-        color: #ef4444;
-      }
-    }
-
-    .room-info {
-      text-align: center;
-      padding-bottom: 1rem;
-      margin-bottom: 1rem;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-
-      .room-name {
-        display: block;
-        font-size: 1.1rem;
-        font-weight: 600;
-        color: #fff;
-        margin-bottom: 0.25rem;
-      }
-
-      .room-stats {
-        font-size: 0.85rem;
-        color: #888;
-      }
-    }
-
-    .leaderboard {
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-    }
-
-    .leaderboard-item {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      padding: 0.75rem;
-      background: rgba(255, 255, 255, 0.03);
-      border-radius: 10px;
-
-      &.top-3 {
-        background: rgba(255, 255, 255, 0.05);
-      }
-    }
-
-    .rank {
-      width: 28px;
-      height: 28px;
-      border-radius: 8px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 0.85rem;
-      font-weight: 700;
-      background: rgba(255, 255, 255, 0.1);
-      color: #888;
-
-      &.gold {
-        background: linear-gradient(135deg, #ffd700 0%, #ffb347 100%);
-        color: #000;
-      }
-
-      &.silver {
-        background: linear-gradient(135deg, #c0c0c0 0%, #a8a8a8 100%);
-        color: #000;
-      }
-
-      &.bronze {
-        background: linear-gradient(135deg, #cd7f32 0%, #b87333 100%);
-        color: #fff;
-      }
-    }
-
-    .player-info {
-      flex: 1;
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      min-width: 0;
-    }
-
-    .player-details {
-      display: flex;
-      flex-direction: column;
-      gap: 0.125rem;
-      min-width: 0;
-    }
-
-    .player-name {
-      font-size: 0.9rem;
-      font-weight: 500;
-      color: #fff;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .player-stats {
-      font-size: 0.75rem;
-      color: #888;
-    }
-
-    .player-profit {
-      font-size: 0.9rem;
-      font-weight: 600;
-      color: #888;
-      white-space: nowrap;
-
-      &.positive {
-        color: #22c55e;
-      }
-
-      &.negative {
-        color: #ef4444;
-      }
-    }
-
-    @media (max-width: 480px) {
-      .dialog-container {
-        max-height: 90vh;
-      }
-
-      .summary-cards {
-        grid-template-columns: 1fr;
-      }
+      .tabs { grid-column: 1; }
+      .side { grid-column: 1; grid-row: 2; }
+      .main { grid-column: 2; grid-row: 1 / span 3; }
+      .layout.group { grid-template-columns: repeat(2, minmax(0, 26rem)); column-gap: 32px; }
+      .layout.group .tabs { grid-column: 1 / -1; justify-self: center; width: 18rem; }
+      .state { grid-column: 1 / -1; }
+      .main .state { padding-top: 16px; }
     }
   `],
 })
@@ -624,23 +210,53 @@ export class ReportDialogComponent {
   close = output<void>();
 
   reportService = inject(ReportService);
+  private authService = inject(AuthService);
   activeTab = signal<TabType>('personal');
 
-  formatMoney(amount: number): string {
-    if (amount === 0) return '0đ';
-    const absAmount = Math.abs(amount);
-    if (absAmount >= 1000000) {
-      return (amount / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
-    }
-    if (absAmount >= 1000) {
-      return (amount / 1000).toFixed(0) + 'K';
-    }
-    return amount.toLocaleString('vi-VN') + 'đ';
+  myId = computed(() => this.authService.user()?.id ?? this.reportService.personalReport()?.userId ?? null);
+
+  myLines = computed(() => {
+    const report = this.reportService.personalReport();
+    return report ? netByCounterpart(report.owedToMe, report.iOwe) : [];
+  });
+
+  settlement = computed(() =>
+    settle((this.reportService.roomReport()?.players ?? []).map((p) => ({ userId: p.userId, net: p.totalProfit })))
+  );
+
+  playerName(userId: number): string {
+    return this.reportService.roomReport()?.players.find((p) => p.userId === userId)?.displayName ?? '?';
   }
 
-  onBackdropClick(event: MouseEvent): void {
-    if ((event.target as HTMLElement).classList.contains('dialog-backdrop')) {
-      this.close.emit();
-    }
+  /** Display name, with the signed-in player shown as "Bạn" */
+  nameOf(userId: number): string {
+    return userId === this.myId() ? 'Bạn' : this.playerName(userId);
+  }
+
+  initial(name: string): string {
+    return name.trim().charAt(0).toUpperCase() || '?';
+  }
+
+  color(userId: number): string {
+    return AVATAR_COLORS[userId % AVATAR_COLORS.length];
+  }
+
+  role(net: number): string {
+    return net > 0 ? 'Nhận' : net < 0 ? 'Trả' : 'Hoà';
+  }
+
+  heroLabel(games: number, net: number): string {
+    const tail = net > 0 ? 'bạn được nhận' : net < 0 ? 'bạn cần trả' : 'bạn huề';
+    return `Sau ${games} ván, ${tail}`;
+  }
+
+  /** Exact amount, never rounded: money is being settled from these numbers */
+  money(amount: number): string {
+    return Math.abs(amount).toLocaleString('vi-VN') + 'đ';
+  }
+
+  signed(amount: number): string {
+    const sign = amount > 0 ? '+' : amount < 0 ? '−' : '';
+    return sign + this.money(amount);
   }
 }

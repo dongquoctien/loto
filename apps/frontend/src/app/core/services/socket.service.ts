@@ -8,6 +8,8 @@ import { AuthService } from './auth.service';
 export class SocketService implements OnDestroy {
   private socket: Socket | null = null;
   private destroy$ = new Subject<void>();
+  /** Times in a row the server has dropped us without accepting the token */
+  private rejections = 0;
 
   /** Emits true when socket reconnects after a disconnect */
   private reconnected$ = new Subject<void>();
@@ -31,10 +33,29 @@ export class SocketService implements OnDestroy {
       this.disconnect(); // Ensure old socket is fully disconnected
       this.connect(); // Connect with new token
     });
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => this.retryNow());
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') this.retryNow();
+      });
+    }
+  }
+
+  /** Skip socket.io's growing retry delay once the phone is back online or back in front. */
+  private retryNow(): void {
+    if (!this.socket || this.socket.connected) return;
+    this.socket.disconnect();
+    this.socket.connect();
   }
 
   connect(): void {
-    if (this.socket?.connected) return;
+    // Reuse the one socket: while it is still reconnecting a second one would take over
+    // and private messages would land on the old one.
+    if (this.socket) {
+      if (!this.socket.active) this.socket.connect();
+      return;
+    }
 
     const token = this.authService.getToken();
     if (!token) return;
@@ -63,7 +84,11 @@ export class SocketService implements OnDestroy {
     this.socket.on('disconnect', (reason) => {
       console.log('Socket disconnected:', reason);
       this.connectionState$.next(reason === 'io client disconnect' ? 'disconnected' : 'reconnecting');
+      // socket.io does not retry by itself when the server closes the connection
+      if (reason === 'io server disconnect') this.handleServerDisconnect();
     });
+
+    this.socket.on('authenticated', () => (this.rejections = 0));
 
     this.socket.io.on('reconnect_attempt', (attempt) => {
       console.log(`Socket reconnection attempt #${attempt}`);
@@ -75,10 +100,38 @@ export class SocketService implements OnDestroy {
 
       // Check if error is due to authentication failure (token expired/invalid)
       if (error.message?.includes('jwt') || error.message?.includes('unauthorized') || error.message?.includes('token')) {
-        alert('Phiên đăng nhập hết hạn, vui lòng đăng nhập lại');
-        this.authService.logout();
+        this.expireSession();
       }
     });
+  }
+
+  /** The server rejects a bad token by disconnecting, so tell that apart from a restart. */
+  private handleServerDisconnect(): void {
+    const socket = this.socket;
+    this.rejections++;
+    if (this.isTokenExpired() || this.rejections >= 3) {
+      this.expireSession();
+      return;
+    }
+    setTimeout(() => {
+      if (socket && this.socket === socket) socket.connect();
+    }, 1500);
+  }
+
+  private isTokenExpired(): boolean {
+    try {
+      const payload = this.authService.getToken()!.split('.')[1];
+      const { exp } = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+      return !!exp && exp * 1000 <= Date.now();
+    } catch {
+      return false;
+    }
+  }
+
+  private expireSession(): void {
+    this.rejections = 0;
+    this.authService.logout(); // disconnects this socket
+    alert('Phiên đăng nhập hết hạn, vui lòng đăng nhập lại');
   }
 
   disconnect(): void {

@@ -4,18 +4,20 @@ import {
   SubscribeMessage,
   OnGatewayConnection,
   OnGatewayDisconnect,
+  OnGatewayInit,
   ConnectedSocket,
   MessageBody,
 } from '@nestjs/websockets';
-import { Logger } from '@nestjs/common';
+import { Logger, OnModuleInit } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { GameService } from '../game/game.service';
 import { RoomService } from '../room/room.service';
+import { RoomEntity } from '../room/entities/room.entity';
 import { ChatService } from '../room/chat.service';
 import { TicketService } from '../ticket/ticket.service';
 import { UserService } from '../user/user.service';
-import { WinType, LineDetails, checkNearWins, TicketData, ChatSendPayload, ChatMessagePayload, ChatTypingPayload, PaymentTogglePaidPayload, PaymentReportData } from '@loto/shared';
+import { WinType, LineDetails, getWaitingNumbers, TicketData, ChatSendPayload, ChatMessagePayload, ChatTypingPayload, PaymentTogglePaidPayload, PaymentReportData } from '@loto/shared';
 import { StickerService } from '../sticker/sticker.service';
 
 interface AuthenticatedSocket extends Socket {
@@ -26,6 +28,20 @@ interface AuthenticatedSocket extends Socket {
 
 // Grace period before notifying room about disconnect (allows reconnect)
 const DISCONNECT_GRACE_MS = 15_000;
+const CHALLENGE_TIMEOUT_SECONDS = 30;
+const WIN_TYPES: string[] = ['horizontal', 'vertical', 'diagonal'];
+
+/** Every tab of a user joins this socket.io room, so private messages reach all of them */
+const userChannel = (userId: number) => `user:${userId}`;
+
+const isId = (value: unknown): value is number => Number.isInteger(value) && (value as number) > 0;
+
+interface ActionOptions {
+  /** Refuse anyone but the room owner, with this message */
+  ownerOnly?: string;
+  /** Must be the current session of the sender's room */
+  sessionId?: number;
+}
 
 @WebSocketGateway({
   cors: {
@@ -36,20 +52,26 @@ const DISCONNECT_GRACE_MS = 15_000;
   pingTimeout: 15000,
   transports: ['websocket', 'polling'],
 })
-export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class GameGateway
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleInit
+{
   private readonly logger = new Logger(GameGateway.name);
 
   @WebSocketServer()
   server: Server;
 
-  // Maps userId -> socketId for reconnection
-  private userSockets = new Map<number, string>();
+  // Maps userId -> ids of that user's live sockets (one per tab)
+  private userSockets = new Map<number, Set<string>>();
   // Maps userId -> roomId (persists across reconnections)
   private userRooms = new Map<number, number>();
   // Maps userId -> disconnect timer (grace period)
   private disconnectTimers = new Map<number, ReturnType<typeof setTimeout>>();
   // Maps sessionId -> active auto-call interval
   private autoCallTimers = new Map<number, ReturnType<typeof setInterval>>();
+  // Maps sessionId -> the owner's auto-call switch, once it differs from "not set"
+  private autoCallWanted = new Map<number, boolean>();
+  // Maps roomId -> tail of the queue of state changes for that room
+  private roomQueues = new Map<number, Promise<unknown>>();
 
   constructor(
     private readonly jwtService: JwtService,
@@ -76,11 +98,43 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server.emit('users:online-count', { count: this.getOnlineCount() });
   }
 
-  async handleConnection(client: AuthenticatedSocket) {
+  onModuleInit() {
+    // A ban takes effect at once, not at the next login
+    this.userService.banned$.subscribe((userId) => {
+      this.server.in(userChannel(userId)).disconnectSockets(true);
+    });
+  }
+
+  afterInit(server: Server) {
+    // Runs before the connection is accepted, so no event can slip in while the user is looked up
+    server.use((socket, next) => {
+      void (async () => {
+        const token = this.readToken(socket);
+        if (!token) return next();
+
+        let userId: number;
+        try {
+          userId = this.jwtService.verify(token).sub;
+        } catch {
+          return next(); // handleConnection drops invalid tokens
+        }
+
+        const user = await this.userService.findById(userId);
+        next(user.isBanned ? new Error('unauthorized: banned') : undefined);
+      })().catch(() => next(new Error('unauthorized')));
+    });
+  }
+
+  private readToken(client: Socket): string | undefined {
+    return (
+      client.handshake.auth?.token ||
+      client.handshake.headers?.authorization?.replace('Bearer ', '')
+    );
+  }
+
+  handleConnection(client: AuthenticatedSocket) {
     try {
-      const token =
-        client.handshake.auth?.token ||
-        client.handshake.headers?.authorization?.replace('Bearer ', '');
+      const token = this.readToken(client);
 
       if (!token) {
         client.disconnect();
@@ -90,6 +144,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const payload = this.jwtService.verify(token);
       client.userId = payload.sub;
       client.username = payload.username;
+      client.join(userChannel(payload.sub));
 
       // Cancel any pending disconnect grace period for this user
       const pendingTimer = this.disconnectTimers.get(payload.sub);
@@ -99,13 +154,17 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
         this.logger.log(`User ${payload.sub} reconnected within grace period`);
       }
 
-      const isNewUser = !this.userSockets.has(payload.sub);
-      this.userSockets.set(payload.sub, client.id);
+      const sockets = this.userSockets.get(payload.sub);
+      if (sockets) {
+        sockets.add(client.id);
+      } else {
+        this.userSockets.set(payload.sub, new Set([client.id]));
+      }
 
       client.emit('authenticated', { userId: payload.sub });
 
       // Broadcast updated online count if this is a new user (not reconnect)
-      if (isNewUser) {
+      if (!sockets) {
         this.broadcastOnlineCount();
       }
     } catch {
@@ -117,34 +176,107 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (!client.userId) return;
 
     const userId = client.userId;
-    const currentSocketId = this.userSockets.get(userId);
+    const sockets = this.userSockets.get(userId);
+    sockets?.delete(client.id);
 
-    // Only process if this is still the active socket for this user
-    // (avoids race condition when user reconnects before old socket closes)
-    if (currentSocketId !== client.id) return;
+    // Another tab is still open: the user has not gone anywhere
+    if (!sockets || sockets.size > 0) return;
 
     // Start grace period — don't immediately notify room
+    clearTimeout(this.disconnectTimers.get(userId));
     const timer = setTimeout(() => {
-      this.disconnectTimers.delete(userId);
-      this.userSockets.delete(userId);
+      try {
+        this.disconnectTimers.delete(userId);
+        this.userSockets.delete(userId);
 
-      // Broadcast updated online count
-      this.broadcastOnlineCount();
+        // Broadcast updated online count
+        this.broadcastOnlineCount();
 
-      // Notify room about player going offline after grace period
-      const roomId = this.userRooms.get(userId);
-      if (roomId) {
-        this.server.to(`room:${roomId}`).emit('room:player-left', {
-          userId,
-        });
-        // Keep userRooms mapping so rejoin can restore state
+        // Notify room about player going offline after grace period
+        const roomId = this.userRooms.get(userId);
+        if (roomId) {
+          this.server.to(`room:${roomId}`).emit('room:player-left', {
+            userId,
+          });
+          // Keep userRooms mapping so rejoin can restore state
+        }
+
+        this.logger.log(`User ${userId} disconnected (grace period expired)`);
+      } catch (err) {
+        this.logger.error('Failed to handle disconnect', err);
       }
-
-      this.logger.log(`User ${userId} disconnected (grace period expired)`);
     }, DISCONNECT_GRACE_MS);
 
     this.disconnectTimers.set(userId, timer);
   }
+
+  /** Run state changes of one room one after another, so two of them cannot interleave */
+  private inRoom<T>(roomId: number, task: () => Promise<T>): Promise<T> {
+    const run = (this.roomQueues.get(roomId) ?? Promise.resolve()).then(task);
+    const tail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.roomQueues.set(roomId, tail);
+    void tail.then(() => {
+      if (this.roomQueues.get(roomId) === tail) this.roomQueues.delete(roomId);
+    });
+    return run;
+  }
+
+  private emitError(client: Socket, error: unknown, fallback: string): void {
+    client.emit('error', { message: error instanceof Error ? error.message : fallback });
+  }
+
+  /**
+   * The one gate for everything a player does inside a room: they must be a member of it,
+   * the owner where required, and any session they name must be that room's own.
+   */
+  private async roomAction(
+    client: AuthenticatedSocket,
+    options: ActionOptions,
+    task: (room: RoomEntity, userId: number) => Promise<void>,
+  ): Promise<void> {
+    const userId = client.userId;
+    if (!userId) return;
+    const roomId = client.currentRoomId ?? this.userRooms.get(userId);
+    if (!roomId) return;
+
+    try {
+      await this.inRoom(roomId, async () => {
+        const room = await this.requireMember(roomId, userId);
+        if (options.ownerOnly && room.ownerId !== userId) {
+          throw new Error(options.ownerOnly);
+        }
+        if ('sessionId' in options) {
+          await this.requireSession(options.sessionId, roomId);
+        }
+        await task(room, userId);
+      });
+    } catch (error: unknown) {
+      this.emitError(client, error, 'Thao tác không thực hiện được');
+    }
+  }
+
+  private async requireMember(roomId: number, userId: number): Promise<RoomEntity> {
+    const room = await this.roomService.findById(roomId);
+    if (room.status === 'closed' || !room.players.some((p) => p.userId === userId)) {
+      throw new Error('Bạn không còn ở trong phòng này');
+    }
+    return room;
+  }
+
+  private async requireSession(sessionId: unknown, roomId: number): Promise<void> {
+    // After a restart the session may not be in memory yet
+    await this.gameService.recoverSessionForRoom(roomId);
+    if (!isId(sessionId) || !this.gameService.isCurrentSession(sessionId, roomId)) {
+      throw new Error('Ván này không còn hiệu lực, hãy tải lại phòng');
+    }
+  }
+
+  /** sessionId -> userId -> how many numbers that player is waiting for */
+  private nearWinCounts = new Map<number, Map<number, number>>();
+  private nearWinQueues = new Map<number, Promise<void>>();
 
   @SubscribeMessage('room:join')
   async handleJoinRoom(
@@ -154,128 +286,191 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (!client.userId) return;
 
     try {
-      const room = await this.roomService.joinRoom(
+      const joined = await this.roomService.joinRoom(
         data.roomCode,
         client.userId,
         data.password,
       );
-      client.currentRoomId = room.id;
-      client.join(`room:${room.id}`);
-
-      // Track user-room mapping for reconnection
-      this.userRooms.set(client.userId, room.id);
-
-      // Get current game session state if any
-      const user = await this.userService.findById(client.userId);
-      const rawSheets = await this.ticketService.getAllSheets();
-
-      // Transform sheets to include tickets array (frontend expects this format)
-      const sheets = rawSheets.map((s) => ({
-        id: s.id,
-        sheetNumber: s.sheetNumber,
-        colorGroup: s.colorGroup,
-        tickets: [s.ticket1, s.ticket2, s.ticket3].filter(Boolean).map((t) => ({
-          id: t.id,
-          ticketNumber: t.ticketNumber,
-          colorGroup: t.colorGroup,
-          rows: [t.row1, t.row2, t.row3],
-        })),
-      }));
-
-      // Build session data for reconnection
-      let sessionData: { id: number; status: string; calledNumbers: number[] } | undefined;
-      let purchasedSheetsMap: Record<string, number> | undefined;
-      let userMarkedCells: string[] = [];
-
-      // Find the active session for this room (in-memory, DB recovery, or auto-create)
-      // Uses lock to prevent duplicate session creation when multiple users join concurrently
-      const state = await this.gameService.getOrCreateSessionForRoom(room.id);
-
-      sessionData = {
-        id: state.sessionId,
-        status: state.state.status,
-        calledNumbers: state.state.calledNumbers,
-      };
-      purchasedSheetsMap = {};
-      for (const [sheetId, userId] of state.state.purchasedSheets) {
-        purchasedSheetsMap[String(sheetId)] = userId;
-      }
-
-      // Restore user's marked cells from database (for reconnection after sleep/refresh)
-      if (state.state.status === 'active' || state.state.status === 'paused_for_kinh') {
-        userMarkedCells = await this.gameService.getUserMarkedCells(state.sessionId, client.userId);
-      }
-
-      // Load recent chat history
-      const recentMessages = await this.chatService.getRecentMessages(room.id, 50);
-      const chatHistory = recentMessages.reverse().map((msg) => ({
-        id: String(msg.id),
-        senderId: msg.senderId,
-        senderName: msg.sender?.displayName || msg.sender?.username || 'Unknown',
-        senderAvatar: msg.sender?.avatarUrl || null,
-        senderWinCount: msg.sender?.winCount ?? 0,
-        content: msg.content,
-        timestamp: msg.createdAt,
-        type: msg.type,
-        paymentData: msg.paymentData || undefined,
-        stickerId: msg.stickerId || undefined,
-      }));
-
-      client.emit('room:joined', {
-        room: {
-          id: room.id,
-          roomCode: room.roomCode,
-          name: room.name,
-          ownerId: room.ownerId,
-          callMode: room.callMode,
-          callVoice: room.callVoice,
-          autoCallInterval: room.autoCallInterval,
-          pricePerSheet: room.pricePerSheet,
-          winHorizontal: room.winHorizontal,
-          winVertical: room.winVertical,
-          winDiagonal: room.winDiagonal,
-          allowHandsFree: room.allowHandsFree,
-          backgroundMusicUrl: room.backgroundMusicUrl,
-          status: room.status,
-        },
-        players: room.players.map((p) => ({
-          userId: p.userId,
-          displayName: p.user?.displayName || p.user?.username,
-          avatarUrl: p.user?.avatarUrl,
-          isOnline: p.isOnline,
-          isReady: p.isReady,
-          winCount: p.user?.winCount ?? 0,
-        })),
-        sheets,
-        session: sessionData,
-        purchasedSheets: purchasedSheetsMap,
-        markedCells: userMarkedCells,
-        chatHistory,
-      });
-
-      // If game is paused for kinh, send claims to reconnecting client
-      if (state.state.status === 'paused_for_kinh' && state.state.kinhClaims.length > 0) {
-        const claimsPayload = await this.buildClaimsPayload(state.sessionId);
-        client.emit('kinh:claims-updated', claimsPayload);
-
-        // If client is owner, also send verify data
-        if (room.ownerId === client.userId) {
-          const verifyPayload = await this.buildVerifyPayloads(state.sessionId);
-          client.emit('kinh:verify-request', verifyPayload);
-        }
-      }
-
-      // Notify others
-      client.to(`room:${room.id}`).emit('room:player-joined', {
-        userId: client.userId,
-        displayName: user.displayName || user.username,
-        avatarUrl: user.avatarUrl,
-        winCount: user.winCount ?? 0,
-      });
+      await this.inRoom(joined.id, () => this.sendRoomState(client, joined.id));
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to join room';
-      client.emit('error', { message });
+      this.emitError(client, error, 'Failed to join room');
     }
+  }
+
+  private async sendRoomState(client: AuthenticatedSocket, roomId: number): Promise<void> {
+    const userId = client.userId!;
+    // Read again: the room may have been closed or changed while this join waited its turn
+    const room = await this.roomService.findById(roomId);
+    if (room.status === 'closed') {
+      throw new Error('Phòng đã đóng');
+    }
+
+    client.currentRoomId = room.id;
+    client.join(`room:${room.id}`);
+
+    // Track user-room mapping for reconnection
+    this.userRooms.set(userId, room.id);
+
+    // Get current game session state if any
+    const user = await this.userService.findById(userId);
+    const rawSheets = await this.ticketService.getAllSheets();
+
+    // Transform sheets to include tickets array (frontend expects this format)
+    const sheets = rawSheets.map((s) => ({
+      id: s.id,
+      sheetNumber: s.sheetNumber,
+      colorGroup: s.colorGroup,
+      tickets: [s.ticket1, s.ticket2, s.ticket3].filter(Boolean).map((t) => ({
+        id: t.id,
+        ticketNumber: t.ticketNumber,
+        colorGroup: t.colorGroup,
+        rows: [t.row1, t.row2, t.row3],
+      })),
+    }));
+
+    // The room's latest session (in memory, recovered from DB, or a first one). A finished
+    // round stays current until the owner starts a new one, so everyone sees the same state.
+    const { sessionId, state } = await this.gameService.getOrCreateSessionForRoom(room.id);
+
+    // A restart loses the auto-call timer; pick it up again
+    if (state.status === 'active') {
+      this.ensureAutoCall(sessionId, room);
+      await this.setRoomStatus(room, 'playing');
+    }
+
+    const purchasedSheetsMap: Record<string, number> = {};
+    for (const [sheetId, ownerId] of state.purchasedSheets) {
+      purchasedSheetsMap[String(sheetId)] = ownerId;
+    }
+
+    // Restore user's marked cells from database (for reconnection after sleep/refresh)
+    const userMarkedCells =
+      state.status === 'preparing'
+        ? []
+        : await this.gameService.getUserMarkedCells(sessionId, userId);
+
+    // Load recent chat history
+    const recentMessages = await this.chatService.getRecentMessages(room.id, 50);
+    const chatHistory = recentMessages.reverse().map((msg) => ({
+      id: String(msg.id),
+      senderId: msg.senderId,
+      senderName: msg.sender?.displayName || msg.sender?.username || 'Unknown',
+      senderAvatar: msg.sender?.avatarUrl || null,
+      senderWinCount: msg.sender?.winCount ?? 0,
+      content: msg.content,
+      timestamp: msg.createdAt,
+      type: msg.type,
+      paymentData: msg.paymentData || undefined,
+      stickerId: msg.stickerId || undefined,
+    }));
+
+    client.emit('room:joined', {
+      room: {
+        id: room.id,
+        roomCode: room.roomCode,
+        name: room.name,
+        ownerId: room.ownerId,
+        callMode: room.callMode,
+        callVoice: room.callVoice,
+        autoCallInterval: room.autoCallInterval,
+        pricePerSheet: room.pricePerSheet,
+        winHorizontal: room.winHorizontal,
+        winVertical: room.winVertical,
+        winDiagonal: room.winDiagonal,
+        allowHandsFree: room.allowHandsFree,
+        backgroundMusicUrl: room.backgroundMusicUrl,
+        status: room.status,
+      },
+      players: room.players.map((p) => ({
+        userId: p.userId,
+        displayName: p.user?.displayName || p.user?.username,
+        avatarUrl: p.user?.avatarUrl,
+        isOnline: p.isOnline,
+        isReady: p.isReady,
+        winCount: p.user?.winCount ?? 0,
+      })),
+      sheets,
+      session: {
+        id: sessionId,
+        status: state.status,
+        calledNumbers: state.calledNumbers,
+        penalizedUserIds: [...state.penalizedPlayers],
+        autoCallEnabled: this.isAutoCallEnabled(sessionId, room),
+      },
+      purchasedSheets: purchasedSheetsMap,
+      markedCells: userMarkedCells,
+      chatHistory,
+      nearWins: Object.fromEntries(this.nearWinCounts.get(sessionId) ?? []),
+    });
+
+    // If game is paused for kinh, send claims to reconnecting client
+    if (state.status === 'paused_for_kinh' && state.kinhClaims.length > 0) {
+      const claimsPayload = await this.buildClaimsPayload(sessionId);
+      client.emit('kinh:claims-updated', claimsPayload);
+
+      // If client is owner, also send verify data
+      if (room.ownerId === userId) {
+        const verifyPayload = await this.buildVerifyPayloads(sessionId);
+        client.emit('kinh:verify-request', verifyPayload);
+      }
+
+      await this.resendChallenge(client, sessionId);
+    }
+
+    // Notify others
+    const isReady = room.players.find((p) => p.userId === userId)?.isReady ?? false;
+    client.to(`room:${room.id}`).emit('room:player-joined', {
+      userId,
+      displayName: user.displayName || user.username,
+      avatarUrl: user.avatarUrl,
+      winCount: user.winCount ?? 0,
+      isReady,
+    });
+    // The join event alone resets the badge to "not ready" on the client
+    if (isReady) {
+      client.to(`room:${room.id}`).emit('player:ready-changed', { userId, isReady });
+    }
+  }
+
+  /** Bring a rejoining client back into a running card draw, using the normal challenge events */
+  private async resendChallenge(client: AuthenticatedSocket, sessionId: number): Promise<void> {
+    const challenge = this.gameService.getState(sessionId).challenge;
+    if (!challenge) return;
+
+    const participants = await this.buildParticipants(challenge.participantIds);
+    client.emit('challenge:started', {
+      cardCount: challenge.cards.length,
+      participants,
+      timeoutSeconds: Math.max(0, Math.ceil((challenge.endsAt - Date.now()) / 1000)),
+    });
+
+    for (const [userId, pick] of challenge.picks) {
+      client.emit('challenge:card-picked', {
+        userId,
+        displayName: participants.find((p) => p.userId === userId)?.displayName ?? '',
+        cardIndex: pick.cardIndex,
+      });
+      if (userId === client.userId) {
+        client.emit('challenge:your-pick', { cardIndex: pick.cardIndex, value: pick.value });
+      }
+    }
+
+    if (challenge.result) {
+      client.emit('challenge:result', challenge.result);
+    }
+  }
+
+  private async buildParticipants(userIds: number[]) {
+    return Promise.all(
+      userIds.map(async (uid) => {
+        const u = await this.userService.findById(uid);
+        return {
+          userId: uid,
+          displayName: u.displayName || u.username,
+          avatarUrl: u.avatarUrl,
+        };
+      }),
+    );
   }
 
   @SubscribeMessage('room:leave')
@@ -283,80 +478,148 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { roomId: number },
   ) {
-    if (!client.userId) return;
+    const userId = client.userId;
+    if (!userId || !isId(data?.roomId)) return;
+    const roomId = data.roomId;
 
-    const isOwner = await this.roomService.isOwner(data.roomId, client.userId);
-
-    if (isOwner) {
-      // Owner leaving: stop any active game, kick all players, delete room
-      const existing = this.gameService.findSessionForRoom(data.roomId);
-      if (existing) {
-        this.stopAutoCall(existing.sessionId);
-        this.gameService.cleanupSession(existing.sessionId);
-      }
-
-      // Notify all players to leave
-      this.server.to(`room:${data.roomId}`).emit('room:dissolved', {
-        reason: 'Chủ phòng đã rời phòng. Phòng đã bị xóa.',
+    try {
+      await this.inRoom(roomId, async () => {
+        const room = await this.requireMember(roomId, userId);
+        if (room.ownerId === userId) {
+          await this.dissolveRoom(roomId);
+        } else {
+          await this.leaveAsPlayer(client, roomId, userId);
+        }
       });
-
-      // Force disconnect all sockets from the room + cleanup userRooms
-      const sockets = await this.server.in(`room:${data.roomId}`).fetchSockets();
-      for (const sock of sockets) {
-        sock.leave(`room:${data.roomId}`);
-        (sock as any).currentRoomId = undefined;
-        if ((sock as any).userId) {
-          this.userRooms.delete((sock as any).userId);
-        }
-      }
-
-      // Close room (preserves historical data for statistics)
-      await this.roomService.closeRoom(data.roomId);
-
-      // Notify all clients (lobby) that room was closed
-      this.server.emit('room:closed', { roomId: data.roomId });
-    } else {
-      const activeSession = this.gameService.findSessionForRoom(data.roomId);
-
-      if (activeSession) {
-        const status = activeSession.state.status;
-        const hasSheets = [...activeSession.state.purchasedSheets.values()].includes(client.userId);
-
-        // Block leaving only if user has purchased sheets and game is in progress
-        if (hasSheets && (status === 'active' || status === 'paused' || status === 'paused_for_kinh')) {
-          client.emit('error', {
-            message: 'Không thể rời phòng khi trò chơi đang diễn ra.',
-          });
-          return;
-        }
-
-        // Remove any active kinh claims from the leaving player
-        this.gameService.removeClaimForUser(activeSession.sessionId, client.userId);
-
-        // Release purchased sheets
-        const freedSheetIds = await this.gameService.releaseUserSheets(
-          activeSession.sessionId,
-          client.userId,
-        );
-
-        // Notify remaining players which sheets are now available again
-        if (freedSheetIds.length > 0) {
-          this.server.to(`room:${data.roomId}`).emit('sheet:released', {
-            sheetIds: freedSheetIds,
-            userId: client.userId,
-          });
-        }
-      }
-
-      await this.roomService.leaveRoom(data.roomId, client.userId);
-      client.leave(`room:${data.roomId}`);
-      client.currentRoomId = undefined;
-      this.userRooms.delete(client.userId);
-
-      this.server.to(`room:${data.roomId}`).emit('room:player-left', {
-        userId: client.userId,
-      });
+    } catch (error: unknown) {
+      this.emitError(client, error, 'Failed to leave room');
     }
+  }
+
+  /** Admin closed or deleted the room: end the live game the same way the owner leaving does */
+  async adminDissolveRoom(roomId: number): Promise<void> {
+    await this.inRoom(roomId, () => this.dissolveRoom(roomId, 'Quản trị viên đã đóng phòng này.'));
+  }
+
+  /** Admin removed a player: take them out of the live round and send them to the lobby */
+  async adminRemovePlayer(roomId: number, userId: number): Promise<void> {
+    await this.inRoom(roomId, async () => {
+      const sockets = await this.server.in(`room:${roomId}`).fetchSockets();
+      for (const sock of sockets) {
+        if ((sock as any).userId !== userId) continue;
+        sock.emit('room:dissolved', { reason: 'Quản trị viên đã mời bạn ra khỏi phòng.' });
+        sock.leave(`room:${roomId}`);
+        (sock as any).currentRoomId = undefined;
+      }
+      if (this.userRooms.get(userId) === roomId) this.userRooms.delete(userId);
+
+      const session = this.gameService.findSessionForRoom(roomId);
+      if (session) {
+        const { sessionId } = session;
+        const { claimDropped, resumed, drawComplete } =
+          await this.gameService.dropPlayerFromRound(sessionId, userId);
+
+        const sheetIds = await this.gameService.releaseUserSheets(sessionId, userId);
+        if (sheetIds.length > 0) {
+          this.server.to(`room:${roomId}`).emit('sheet:released', { sheetIds, userId });
+        }
+        this.nearWinCounts.get(sessionId)?.delete(userId);
+        this.server.to(`room:${roomId}`).emit('player:near-win', { userId, displayName: '', avatarUrl: null, nearWinCount: 0 });
+
+        const room = await this.roomService.findById(roomId);
+        if (claimDropped) {
+          this.server
+            .to(`room:${roomId}`)
+            .emit('kinh:claims-updated', await this.buildClaimsPayload(sessionId));
+          this.server
+            .to(userChannel(room.ownerId))
+            .emit('kinh:verify-request', await this.buildVerifyPayloads(sessionId));
+        }
+        if (resumed) {
+          this.server.to(`room:${roomId}`).emit('game:resumed');
+          this.ensureAutoCall(sessionId, room);
+        }
+        if (drawComplete) await this.resolveChallenge(sessionId, roomId);
+      }
+
+      this.server.to(`room:${roomId}`).emit('room:player-left', { userId });
+    });
+  }
+
+  /** Owner leaving: stop any active game, kick all players, close the room */
+  private async dissolveRoom(
+    roomId: number,
+    reason = 'Chủ phòng đã rời phòng. Phòng đã bị xóa.',
+  ): Promise<void> {
+    const current = this.gameService.getCurrentSession(roomId);
+    if (current) {
+      this.forgetSession(current.sessionId);
+    }
+    this.gameService.cleanupRoom(roomId);
+
+    // Notify all players to leave
+    this.server.to(`room:${roomId}`).emit('room:dissolved', { reason });
+
+    // Force disconnect all sockets from the room + cleanup userRooms
+    const sockets = await this.server.in(`room:${roomId}`).fetchSockets();
+    for (const sock of sockets) {
+      sock.leave(`room:${roomId}`);
+      (sock as any).currentRoomId = undefined;
+      if ((sock as any).userId) {
+        this.userRooms.delete((sock as any).userId);
+      }
+    }
+
+    // Close room (preserves historical data for statistics)
+    await this.roomService.closeRoom(roomId);
+
+    // Notify all clients (lobby) that room was closed
+    this.server.emit('room:closed', { roomId });
+  }
+
+  private async leaveAsPlayer(
+    client: AuthenticatedSocket,
+    roomId: number,
+    userId: number,
+  ): Promise<void> {
+    const activeSession = this.gameService.findSessionForRoom(roomId);
+
+    if (activeSession) {
+      const status = activeSession.state.status;
+      const hasSheets = [...activeSession.state.purchasedSheets.values()].includes(userId);
+
+      // Block leaving only if user has purchased sheets and game is in progress
+      if (hasSheets && status !== 'preparing') {
+        client.emit('error', {
+          message: 'Không thể rời phòng khi trò chơi đang diễn ra.',
+        });
+        return;
+      }
+
+      // Remove any active kinh claims from the leaving player
+      this.gameService.removeClaimForUser(activeSession.sessionId, userId);
+
+      // Release purchased sheets
+      const freedSheetIds = await this.gameService.releaseUserSheets(
+        activeSession.sessionId,
+        userId,
+      );
+
+      // Notify remaining players which sheets are now available again
+      if (freedSheetIds.length > 0) {
+        this.server.to(`room:${roomId}`).emit('sheet:released', {
+          sheetIds: freedSheetIds,
+          userId,
+        });
+      }
+    }
+
+    await this.roomService.leaveRoom(roomId, userId);
+    client.leave(`room:${roomId}`);
+    client.currentRoomId = undefined;
+    this.userRooms.delete(userId);
+
+    this.server.to(`room:${roomId}`).emit('room:player-left', { userId });
   }
 
   @SubscribeMessage('sheet:purchase')
@@ -364,46 +627,42 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { sessionId: number; sheetId: number },
   ) {
-    if (!client.userId) return;
+    let done = false;
+    await this.roomAction(client, { sessionId: data?.sessionId }, async (room, userId) => {
+      const sheet = isId(data.sheetId)
+        ? await this.ticketService.getSheetById(data.sheetId)
+        : null;
+      if (!sheet) throw new Error('Tờ vé không hợp lệ');
 
-    try {
-      await this.gameService.purchaseSheet(data.sessionId, client.userId, data.sheetId);
+      await this.gameService.purchaseSheet(data.sessionId, userId, data.sheetId);
+      done = true;
 
       // Get sheet's tickets to send to clients
-      const sheet = await this.ticketService.getSheetById(data.sheetId);
-      const tickets = sheet
-        ? [sheet.ticket1, sheet.ticket2, sheet.ticket3]
-            .filter(Boolean)
-            .map((t) => ({
-              id: t.id,
-              ticketNumber: t.ticketNumber,
-              colorGroup: t.colorGroup,
-              rows: [t.row1, t.row2, t.row3],
-            }))
-        : [];
+      const tickets = [sheet.ticket1, sheet.ticket2, sheet.ticket3]
+        .filter(Boolean)
+        .map((t) => ({
+          id: t.id,
+          ticketNumber: t.ticketNumber,
+          colorGroup: t.colorGroup,
+          rows: [t.row1, t.row2, t.row3],
+        }));
 
       // Notify all in room that sheet is taken (including the buyer for confirmation)
-      if (client.currentRoomId) {
-        this.server.to(`room:${client.currentRoomId}`).emit('sheet:taken', {
-          sheetId: data.sheetId,
-          userId: client.userId,
-          tickets,
-        });
-      }
+      this.server.to(`room:${room.id}`).emit('sheet:taken', {
+        sheetId: data.sheetId,
+        userId,
+        tickets,
+      });
 
       // Also send acknowledgment directly to the buyer
       client.emit('sheet:purchase-confirmed', {
         sheetId: data.sheetId,
         success: true,
       });
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to purchase sheet';
-      client.emit('sheet:purchase-confirmed', {
-        sheetId: data.sheetId,
-        success: false,
-        error: message,
-      });
-      client.emit('error', { message });
+    });
+
+    if (!done) {
+      client.emit('sheet:purchase-confirmed', { sheetId: data?.sheetId, success: false });
     }
   }
 
@@ -412,35 +671,25 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { sessionId: number; sheetId: number },
   ) {
-    if (!client.userId) return;
+    await this.roomAction(client, { sessionId: data?.sessionId }, async (room, userId) => {
+      if (!isId(data.sheetId)) throw new Error('Tờ vé không hợp lệ');
+      await this.gameService.returnSheet(data.sessionId, userId, data.sheetId);
 
-    try {
-      await this.gameService.returnSheet(data.sessionId, client.userId, data.sheetId);
+      this.server.to(`room:${room.id}`).emit('sheet:released', {
+        sheetIds: [data.sheetId],
+        userId,
+      });
 
-      if (client.currentRoomId) {
-        this.server.to(`room:${client.currentRoomId}`).emit('sheet:released', {
-          sheetIds: [data.sheetId],
-          userId: client.userId,
+      // Auto-unready when player returns a sheet and has no sheets left
+      const state = this.gameService.getState(data.sessionId);
+      if (![...state.purchasedSheets.values()].includes(userId)) {
+        await this.roomService.setPlayerReady(room.id, userId, false);
+        this.server.to(`room:${room.id}`).emit('player:ready-changed', {
+          userId,
+          isReady: false,
         });
-
-        // Auto-unready when player returns a sheet and has no sheets left
-        const state = this.gameService.getState(data.sessionId);
-        const userSheetCount = [...state.purchasedSheets.values()].filter(
-          (uid) => uid === client.userId,
-        ).length;
-
-        if (userSheetCount === 0) {
-          await this.roomService.setPlayerReady(client.currentRoomId, client.userId, false);
-          this.server.to(`room:${client.currentRoomId}`).emit('player:ready-changed', {
-            userId: client.userId,
-            isReady: false,
-          });
-        }
       }
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to return sheet';
-      client.emit('error', { message });
-    }
+    });
   }
 
   @SubscribeMessage('player:set-ready')
@@ -448,49 +697,52 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { ready: boolean },
   ) {
-    if (!client.userId || !client.currentRoomId) return;
-
-    try {
-      const room = await this.roomService.findById(client.currentRoomId);
+    await this.roomAction(client, {}, async (room, userId) => {
+      const ready = data?.ready === true;
 
       // Owner không cần ready (họ có nút start)
-      if (room.ownerId === client.userId) {
-        client.emit('error', { message: 'Chủ phòng không cần sẵn sàng' });
-        return;
-      }
+      if (room.ownerId === userId) throw new Error('Chủ phòng không cần sẵn sàng');
 
       // Chỉ cho phép khi room đang waiting
-      if (room.status !== 'waiting') {
-        client.emit('error', { message: 'Game đã bắt đầu' });
-        return;
-      }
+      if (room.status !== 'waiting') throw new Error('Game đã bắt đầu');
 
       // Kiểm tra player đã mua tờ vé chưa
-      if (data.ready) {
-        const session = this.gameService.findSessionForRoom(client.currentRoomId);
-        if (session) {
-          const userSheetCount = [...session.state.purchasedSheets.values()].filter(
-            (uid) => uid === client.userId,
-          ).length;
-
-          if (userSheetCount === 0) {
-            client.emit('error', { message: 'Bạn cần mua ít nhất 1 tờ vé để sẵn sàng' });
-            return;
-          }
+      if (ready) {
+        const session = this.gameService.findSessionForRoom(room.id);
+        if (session && ![...session.state.purchasedSheets.values()].includes(userId)) {
+          throw new Error('Bạn cần mua ít nhất 1 tờ vé để sẵn sàng');
         }
       }
 
       // Update database
-      await this.roomService.setPlayerReady(client.currentRoomId, client.userId, data.ready);
+      await this.roomService.setPlayerReady(room.id, userId, ready);
 
       // Broadcast tới cả phòng
-      this.server.to(`room:${client.currentRoomId}`).emit('player:ready-changed', {
-        userId: client.userId,
-        isReady: data.ready,
+      this.server.to(`room:${room.id}`).emit('player:ready-changed', {
+        userId,
+        isReady: ready,
+      });
+    });
+  }
+
+  /** For owner actions that name the room rather than rely on the socket having joined it */
+  private async ownerRoomAction(
+    client: AuthenticatedSocket,
+    roomId: number,
+    refusal: string,
+    task: (room: RoomEntity) => Promise<void>,
+  ): Promise<void> {
+    const userId = client.userId;
+    if (!userId || !isId(roomId)) return;
+
+    try {
+      await this.inRoom(roomId, async () => {
+        const room = await this.requireMember(roomId, userId);
+        if (room.ownerId !== userId) throw new Error(refusal);
+        await task(room);
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to set ready status';
-      client.emit('error', { message });
+      this.emitError(client, error, 'Thao tác không thực hiện được');
     }
   }
 
@@ -499,50 +751,48 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { roomId: number },
   ) {
-    if (!client.userId) return;
+    await this.ownerRoomAction(client, data?.roomId, 'Only room owner can start the game', async (room) => {
+      // Find existing 'preparing' session (created on room:join) instead of making a new one
+      await this.gameService.recoverSessionForRoom(room.id);
+      const existing = this.gameService.findSessionForRoom(room.id);
 
-    try {
-      const room = await this.roomService.findById(data.roomId);
-      if (room.ownerId !== client.userId) {
-        client.emit('error', { message: 'Only room owner can start the game' });
-        return;
+      // A double click must not start a second round on top of a running one
+      if (existing && existing.state.status !== 'preparing') {
+        throw new Error('Ván đang diễn ra');
       }
 
-      // Find existing 'preparing' session (created on room:join) instead of making a new one
-      const existing = this.gameService.findSessionForRoom(data.roomId);
       let sessionId: number;
       let sessionNumber: number;
-
-      if (existing && existing.state.status === 'preparing') {
+      if (existing) {
         sessionId = existing.sessionId;
         // Fetch session number from DB
         const sessionEntity = await this.gameService.getSessionById(sessionId);
         sessionNumber = sessionEntity?.sessionNumber ?? 1;
       } else {
         // Fallback: create a new session if none exists
-        const session = await this.gameService.createSession(data.roomId);
+        const session = await this.gameService.createSession(room.id);
         sessionId = session.id;
         sessionNumber = session.sessionNumber;
       }
 
-      await this.gameService.startGame(sessionId);
+      // The price is fixed for this round; later changes to the room do not touch it
+      await this.gameService.startGame(sessionId, room.pricePerSheet);
+      await this.setRoomStatus(room, 'playing');
 
       // Reset all players' ready status when game starts
-      await this.roomService.resetAllPlayersReady(data.roomId);
+      await this.roomService.resetAllPlayersReady(room.id);
 
-      this.server.to(`room:${data.roomId}`).emit('game:started', {
+      this.server.to(`room:${room.id}`).emit('game:started', {
         sessionId,
         sessionNumber,
       });
 
       // Start auto-call if configured
       if (room.callMode === 'auto') {
-        this.startAutoCall(sessionId, data.roomId, room.autoCallInterval);
+        this.autoCallWanted.set(sessionId, true);
+        this.startAutoCall(sessionId, room.id, room.autoCallInterval);
       }
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to start game';
-      client.emit('error', { message });
-    }
+    });
   }
 
   @SubscribeMessage('game:call-number')
@@ -550,15 +800,11 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { sessionId: number },
   ) {
-    if (!client.userId || !client.currentRoomId) return;
-
-    const room = await this.roomService.findById(client.currentRoomId);
-    if (room.ownerId !== client.userId) {
-      client.emit('error', { message: 'Only room owner can call numbers' });
-      return;
-    }
-
-    this.callAndBroadcastNumber(data.sessionId, client.currentRoomId);
+    await this.roomAction(
+      client,
+      { ownerOnly: 'Only room owner can call numbers', sessionId: data?.sessionId },
+      async (room) => this.callAndBroadcastNumber(data.sessionId, room.id),
+    );
   }
 
   @SubscribeMessage('game:toggle-auto-call')
@@ -566,16 +812,19 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { sessionId: number; enabled: boolean },
   ) {
-    if (!client.userId || !client.currentRoomId) return;
-
-    const room = await this.roomService.findById(client.currentRoomId);
-    if (room.ownerId !== client.userId) return;
-
-    if (data.enabled) {
-      this.startAutoCall(data.sessionId, client.currentRoomId, room.autoCallInterval);
-    } else {
-      this.stopAutoCall(data.sessionId);
-    }
+    await this.roomAction(
+      client,
+      { ownerOnly: 'Only room owner can call numbers', sessionId: data?.sessionId },
+      async (room) => {
+        const enabled = data.enabled === true;
+        this.autoCallWanted.set(data.sessionId, enabled);
+        if (enabled && this.gameService.getState(data.sessionId).status === 'active') {
+          this.startAutoCall(data.sessionId, room.id, room.autoCallInterval);
+        } else {
+          this.stopAutoCall(data.sessionId);
+        }
+      },
+    );
   }
 
   @SubscribeMessage('ticket:mark-cell')
@@ -589,17 +838,23 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       number: number;
     },
   ) {
-    if (!client.userId) return;
-
     try {
+      const roomId = await this.cellRoom(client, data);
+      if (!roomId) return;
+
+      const ticket = await this.ticketService.getTicketById(data.ticketId);
+      const rows = ticket ? [ticket.row1, ticket.row2, ticket.row3] : [];
+      if (!isId(data.number) || rows[data.row]?.[data.col] !== data.number) return;
+
       await this.gameService.markCell(
         data.sessionId,
-        client.userId,
+        client.userId!,
         data.ticketId,
         data.row,
         data.col,
         data.number,
       );
+      this.refreshNearWins(data.sessionId, roomId, client.userId);
     } catch (error: unknown) {
       // Silently ignore duplicate mark errors (user clicked twice)
       if (error instanceof Error && error.message?.includes('ER_DUP_ENTRY')) {
@@ -619,15 +874,50 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       col: number;
     },
   ) {
-    if (!client.userId) return;
+    try {
+      const roomId = await this.cellRoom(client, data);
+      if (!roomId) return;
 
-    await this.gameService.unmarkCell(
-      data.sessionId,
-      client.userId,
-      data.ticketId,
-      data.row,
-      data.col,
-    );
+      await this.gameService.unmarkCell(
+        data.sessionId,
+        client.userId!,
+        data.ticketId,
+        data.row,
+        data.col,
+      );
+      this.refreshNearWins(data.sessionId, roomId, client.userId);
+    } catch (error: unknown) {
+      this.logger.error(`Failed to unmark cell: ${error}`);
+    }
+  }
+
+  /**
+   * Room of a cell the client may tick: a real grid position on a ticket they hold in that
+   * room's current session. Marks buffered while offline arrive before the rejoin, so this
+   * does not depend on the socket having joined.
+   */
+  private async cellRoom(
+    client: AuthenticatedSocket,
+    data: { sessionId: number; ticketId: number; row: number; col: number },
+  ): Promise<number | null> {
+    const userId = client.userId;
+    if (!userId || !isId(data?.sessionId) || !isId(data.ticketId)) return null;
+    if (![0, 1, 2].includes(data.row)) return null;
+    if (!Number.isInteger(data.col) || data.col < 0 || data.col > 8) return null;
+
+    let roomId = this.gameService.getRoomId(data.sessionId);
+    if (!roomId) {
+      // Not in memory: the server restarted
+      const lastRoomId = client.currentRoomId ?? this.userRooms.get(userId);
+      roomId = lastRoomId ?? (await this.gameService.getSessionById(data.sessionId))?.roomId;
+      if (!roomId) return null;
+      const id = roomId;
+      await this.inRoom(id, () => this.gameService.recoverSessionForRoom(id));
+    }
+
+    if (!this.gameService.isCurrentSession(data.sessionId, roomId)) return null;
+    if (!(await this.gameService.ownsTicket(data.sessionId, userId, data.ticketId))) return null;
+    return roomId;
   }
 
   @SubscribeMessage('kinh:claim')
@@ -640,12 +930,19 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       lineDetails: LineDetails;
     },
   ) {
-    if (!client.userId || !client.currentRoomId) return;
+    await this.roomAction(client, { sessionId: data?.sessionId }, async (room, userId) => {
+      if (
+        !isId(data.ticketId) ||
+        !WIN_TYPES.includes(data.winType) ||
+        !data.lineDetails ||
+        typeof data.lineDetails !== 'object'
+      ) {
+        throw new Error('Kinh không hợp lệ');
+      }
 
-    try {
       const { isFirstClaim } = await this.gameService.handleKinhClaim(
         data.sessionId,
-        client.userId,
+        userId,
         data.ticketId,
         data.winType,
         data.lineDetails,
@@ -654,25 +951,17 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       // On first claim: stop auto-call and pause game
       if (isFirstClaim) {
         this.stopAutoCall(data.sessionId);
-        this.server.to(`room:${client.currentRoomId}`).emit('game:paused');
+        this.server.to(`room:${room.id}`).emit('game:paused');
       }
 
       // Build and broadcast updated claims to all players
       const claimsPayload = await this.buildClaimsPayload(data.sessionId);
-      this.server.to(`room:${client.currentRoomId}`).emit('kinh:claims-updated', claimsPayload);
+      this.server.to(`room:${room.id}`).emit('kinh:claims-updated', claimsPayload);
 
       // Send verify request to owner
-      const room = await this.roomService.findById(client.currentRoomId);
-      const ownerSocketId = this.userSockets.get(room.ownerId);
-      if (ownerSocketId) {
-        const verifyPayload = await this.buildVerifyPayloads(data.sessionId);
-        this.server.to(ownerSocketId).emit('kinh:verify-request', verifyPayload);
-      }
-
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Kinh claim failed';
-      client.emit('error', { message });
-    }
+      const verifyPayload = await this.buildVerifyPayloads(data.sessionId);
+      this.server.to(userChannel(room.ownerId)).emit('kinh:verify-request', verifyPayload);
+    });
   }
 
   @SubscribeMessage('kinh:approve')
@@ -680,17 +969,11 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { sessionId: number; userId: number },
   ) {
-    if (!client.userId || !client.currentRoomId) return;
-
-    const room = await this.roomService.findById(client.currentRoomId);
-    if (room.ownerId !== client.userId) return;
-
-    try {
-      await this.announceWinner(data.sessionId, data.userId, client.currentRoomId, room);
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to approve kinh';
-      client.emit('error', { message });
-    }
+    await this.roomAction(
+      client,
+      { ownerOnly: 'Chỉ chủ phòng được duyệt Kinh', sessionId: data?.sessionId },
+      (room) => this.announceWinner(data.sessionId, data.userId, room),
+    );
   }
 
   @SubscribeMessage('kinh:reject')
@@ -698,50 +981,38 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { sessionId: number; userId: number },
   ) {
-    if (!client.userId || !client.currentRoomId) return;
+    await this.roomAction(
+      client,
+      { ownerOnly: 'Chỉ chủ phòng được bác Kinh', sessionId: data?.sessionId },
+      async (room) => {
+        const { remainingClaims } = await this.gameService.rejectKinhForUser(data.sessionId, data.userId);
 
-    const room = await this.roomService.findById(client.currentRoomId);
-    if (room.ownerId !== client.userId) return;
-
-    try {
-      const { remainingClaims } = await this.gameService.rejectKinhForUser(data.sessionId, data.userId);
-
-      // Notify the rejected player
-      const cheaterSocketId = this.userSockets.get(data.userId);
-      if (cheaterSocketId) {
-        this.server.to(cheaterSocketId).emit('kinh:rejected-you', {
+        // Notify the rejected player
+        this.server.to(userChannel(data.userId)).emit('kinh:rejected-you', {
           reason: 'Kinh sai - bạn bị phạt!',
         });
-      }
 
-      // Notify everyone
-      this.server.to(`room:${client.currentRoomId}`).emit('kinh:rejected', {
-        userId: data.userId,
-      });
+        // Notify everyone
+        this.server.to(`room:${room.id}`).emit('kinh:rejected', {
+          userId: data.userId,
+        });
+        this.refreshNearWins(data.sessionId, room.id, data.userId);
 
-      if (remainingClaims > 0) {
-        // Update claims for all players
-        const claimsPayload = await this.buildClaimsPayload(data.sessionId);
-        this.server.to(`room:${client.currentRoomId}`).emit('kinh:claims-updated', claimsPayload);
+        if (remainingClaims > 0) {
+          // Update claims for all players
+          const claimsPayload = await this.buildClaimsPayload(data.sessionId);
+          this.server.to(`room:${room.id}`).emit('kinh:claims-updated', claimsPayload);
 
-        // Update verify for owner
-        const ownerSocketId = this.userSockets.get(room.ownerId);
-        if (ownerSocketId) {
+          // Update verify for owner
           const verifyPayload = await this.buildVerifyPayloads(data.sessionId);
-          this.server.to(ownerSocketId).emit('kinh:verify-request', verifyPayload);
+          this.server.to(userChannel(room.ownerId)).emit('kinh:verify-request', verifyPayload);
+        } else {
+          // No claims left — resume game
+          this.server.to(`room:${room.id}`).emit('game:resumed');
+          this.ensureAutoCall(data.sessionId, room);
         }
-      } else {
-        // No claims left — resume game
-        this.server.to(`room:${client.currentRoomId}`).emit('game:resumed');
-
-        if (room.callMode === 'auto') {
-          this.startAutoCall(data.sessionId, client.currentRoomId, room.autoCallInterval);
-        }
-      }
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to reject kinh';
-      client.emit('error', { message });
-    }
+      },
+    );
   }
 
   @SubscribeMessage('kinh:start-challenge')
@@ -749,48 +1020,24 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { sessionId: number },
   ) {
-    if (!client.userId || !client.currentRoomId) return;
+    await this.roomAction(
+      client,
+      { ownerOnly: 'Chỉ chủ phòng được mở bốc thăm', sessionId: data?.sessionId },
+      async (room) => {
+        const challenge = this.gameService.startChallenge(data.sessionId, CHALLENGE_TIMEOUT_SECONDS);
 
-    const room = await this.roomService.findById(client.currentRoomId);
-    if (room.ownerId !== client.userId) return;
+        this.server.to(`room:${room.id}`).emit('challenge:started', {
+          cardCount: challenge.cards.length,
+          participants: await this.buildParticipants(challenge.participantIds),
+          timeoutSeconds: CHALLENGE_TIMEOUT_SECONDS,
+        });
 
-    try {
-      const challenge = this.gameService.startChallenge(data.sessionId);
-      const roomId = client.currentRoomId;
-
-      // Build participants list with user info
-      const participants = await Promise.all(
-        challenge.participantIds.map(async (uid) => {
-          const u = await this.userService.findById(uid);
-          return {
-            userId: uid,
-            displayName: u.displayName || u.username,
-            avatarUrl: u.avatarUrl,
-          };
-        }),
-      );
-
-      const timeoutSeconds = 30;
-
-      this.server.to(`room:${roomId}`).emit('challenge:started', {
-        cardCount: 10,
-        participants,
-        timeoutSeconds,
-      });
-
-      // Start timeout timer
-      const timer = setTimeout(() => {
-        this.resolveChallengeTimeout(data.sessionId, roomId);
-      }, timeoutSeconds * 1000);
-
-      const state = this.gameService.getState(data.sessionId);
-      if (state.challenge) {
-        state.challenge.timeoutTimer = timer;
-      }
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to start challenge';
-      client.emit('error', { message });
-    }
+        // Start timeout timer
+        challenge.timeoutTimer = setTimeout(() => {
+          void this.resolveChallengeTimeout(data.sessionId, room.id);
+        }, CHALLENGE_TIMEOUT_SECONDS * 1000);
+      },
+    );
   }
 
   @SubscribeMessage('challenge:pick-card')
@@ -798,20 +1045,18 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { sessionId: number; cardIndex: number },
   ) {
-    if (!client.userId || !client.currentRoomId) return;
-
-    try {
+    await this.roomAction(client, { sessionId: data?.sessionId }, async (room, userId) => {
       const { value, allPicked } = this.gameService.pickChallengeCard(
         data.sessionId,
-        client.userId,
+        userId,
         data.cardIndex,
       );
 
-      const user = await this.userService.findById(client.userId);
+      const user = await this.userService.findById(userId);
 
       // Broadcast card picked (no value) to room
-      this.server.to(`room:${client.currentRoomId}`).emit('challenge:card-picked', {
-        userId: client.userId,
+      this.server.to(`room:${room.id}`).emit('challenge:card-picked', {
+        userId,
         displayName: user.displayName || user.username,
         cardIndex: data.cardIndex,
       });
@@ -823,12 +1068,9 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       });
 
       if (allPicked) {
-        await this.resolveChallenge(data.sessionId, client.currentRoomId);
+        await this.resolveChallenge(data.sessionId, room.id);
       }
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to pick card';
-      client.emit('error', { message });
-    }
+    });
   }
 
   @SubscribeMessage('game:pause')
@@ -836,25 +1078,18 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { sessionId: number },
   ) {
-    if (!client.userId || !client.currentRoomId) return;
+    await this.roomAction(
+      client,
+      { ownerOnly: 'Only room owner can pause the game', sessionId: data?.sessionId },
+      async (room) => {
+        await this.gameService.pauseGame(data.sessionId);
+        this.stopAutoCall(data.sessionId);
 
-    const room = await this.roomService.findById(client.currentRoomId);
-    if (room.ownerId !== client.userId) {
-      client.emit('error', { message: 'Only room owner can pause the game' });
-      return;
-    }
-
-    try {
-      await this.gameService.pauseGame(data.sessionId);
-      this.stopAutoCall(data.sessionId);
-
-      this.server.to(`room:${client.currentRoomId}`).emit('game:paused', {
-        reason: 'owner',
-      });
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to pause game';
-      client.emit('error', { message });
-    }
+        this.server.to(`room:${room.id}`).emit('game:paused', {
+          reason: 'owner',
+        });
+      },
+    );
   }
 
   @SubscribeMessage('game:resume')
@@ -862,29 +1097,20 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { sessionId: number },
   ) {
-    if (!client.userId || !client.currentRoomId) return;
+    await this.roomAction(
+      client,
+      { ownerOnly: 'Only room owner can resume the game', sessionId: data?.sessionId },
+      async (room) => {
+        await this.gameService.resumeGame(data.sessionId);
 
-    const room = await this.roomService.findById(client.currentRoomId);
-    if (room.ownerId !== client.userId) {
-      client.emit('error', { message: 'Only room owner can resume the game' });
-      return;
-    }
+        this.server.to(`room:${room.id}`).emit('game:resumed', {
+          reason: 'owner',
+        });
 
-    try {
-      await this.gameService.resumeGame(data.sessionId);
-
-      this.server.to(`room:${client.currentRoomId}`).emit('game:resumed', {
-        reason: 'owner',
-      });
-
-      // Resume auto-call if applicable
-      if (room.callMode === 'auto') {
-        this.startAutoCall(data.sessionId, client.currentRoomId, room.autoCallInterval);
-      }
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to resume game';
-      client.emit('error', { message });
-    }
+        // Resume auto-call if applicable
+        this.ensureAutoCall(data.sessionId, room);
+      },
+    );
   }
 
   @SubscribeMessage('users:get-online-count')
@@ -897,28 +1123,38 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { roomId: number },
   ) {
-    if (!client.userId) return;
+    await this.ownerRoomAction(client, data?.roomId, 'Chỉ chủ phòng được mở ván mới', async (room) => {
+      // Stop any auto-call timers for the existing session
+      const current = this.gameService.getCurrentSession(room.id);
+      if (current) {
+        this.forgetSession(current.sessionId);
+      }
 
-    const room = await this.roomService.findById(data.roomId);
-    if (room.ownerId !== client.userId) return;
+      // Full reset: cleanup old session + create fresh one
+      const session = await this.gameService.resetGame(room.id);
+      await this.setRoomStatus(room, 'waiting');
 
-    // Stop any auto-call timers and challenge timers for existing session
-    const existing = this.gameService.findSessionForRoom(data.roomId);
-    if (existing) {
-      this.stopAutoCall(existing.sessionId);
-      this.gameService.clearChallengeTimer(existing.sessionId);
-    }
+      // Reset all players' ready status when game resets
+      await this.roomService.resetAllPlayersReady(room.id);
 
-    // Full reset: cleanup old session + create fresh one
-    const session = await this.gameService.resetGame(data.roomId);
-
-    // Reset all players' ready status when game resets
-    await this.roomService.resetAllPlayersReady(data.roomId);
-
-    this.server.to(`room:${data.roomId}`).emit('game:reset', {
-      sessionId: session.id,
-      sessionNumber: session.sessionNumber,
+      this.server.to(`room:${room.id}`).emit('game:reset', {
+        sessionId: session.id,
+        sessionNumber: session.sessionNumber,
+      });
     });
+  }
+
+  private forgetSession(sessionId: number): void {
+    this.stopAutoCall(sessionId);
+    this.autoCallWanted.delete(sessionId);
+    this.nearWinCounts.delete(sessionId);
+    this.nearWinQueues.delete(sessionId);
+  }
+
+  private async setRoomStatus(room: RoomEntity, status: 'waiting' | 'playing'): Promise<void> {
+    if (room.status === status) return;
+    await this.roomService.setStatus(room.id, status);
+    room.status = status;
   }
 
   @SubscribeMessage('chat:send')
@@ -926,30 +1162,27 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: ChatSendPayload,
   ) {
-    if (!client.userId || !client.currentRoomId) return;
-
-    try {
-      const user = await this.userService.findById(client.userId);
+    await this.roomAction(client, {}, async (room, userId) => {
+      const user = await this.userService.findById(userId);
 
       // Check if it's a sticker message
       if (data.stickerId) {
         // Check sticker exists in database (supports both DB stickers and legacy hardcoded stickers)
         const sticker = await this.stickerService.getByStickerId(data.stickerId);
         if (!sticker || !sticker.isActive) {
-          client.emit('error', { message: 'Sticker không tồn tại' });
-          return;
+          throw new Error('Sticker không tồn tại');
         }
 
         // Save sticker message to database
         const savedMessage = await this.chatService.saveStickerMessage(
-          client.currentRoomId,
-          client.userId,
+          room.id,
+          userId,
           data.stickerId,
         );
 
         const message: ChatMessagePayload = {
           id: String(savedMessage.id),
-          senderId: client.userId,
+          senderId: userId,
           senderName: user.displayName || user.username,
           senderAvatar: user.avatarUrl,
           senderWinCount: user.winCount ?? 0,
@@ -960,25 +1193,25 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
           roomCode: data.roomCode,
         };
 
-        this.server.to(`room:${client.currentRoomId}`).emit('chat:message', message);
+        this.server.to(`room:${room.id}`).emit('chat:message', message);
         return;
       }
 
       // Regular text message
-      const content = data.content.trim();
+      const content = typeof data.content === 'string' ? data.content.trim() : '';
       if (!content) return;
 
       // Save message to database
       const savedMessage = await this.chatService.saveMessage(
-        client.currentRoomId,
-        client.userId,
+        room.id,
+        userId,
         content,
         'text',
       );
 
       const message: ChatMessagePayload = {
         id: String(savedMessage.id),
-        senderId: client.userId,
+        senderId: userId,
         senderName: user.displayName || user.username,
         senderAvatar: user.avatarUrl,
         senderWinCount: user.winCount ?? 0,
@@ -989,11 +1222,8 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       };
 
       // Broadcast to all players in the room
-      this.server.to(`room:${client.currentRoomId}`).emit('chat:message', message);
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to send message';
-      client.emit('error', { message });
-    }
+      this.server.to(`room:${room.id}`).emit('chat:message', message);
+    });
   }
 
   @SubscribeMessage('chat:typing')
@@ -1025,53 +1255,49 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: PaymentTogglePaidPayload,
   ) {
-    if (!client.userId || !client.currentRoomId) return;
+    // Queued per room, so two payers ticking at once cannot overwrite each other
+    await this.roomAction(client, {}, async (room, userId) => {
+      const messageId = parseInt(data?.messageId, 10);
+      const message = isId(messageId) ? await this.chatService.findMessageById(messageId) : null;
 
-    try {
-      const messageId = parseInt(data.messageId, 10);
-      const message = await this.chatService.findMessageById(messageId);
-
-      if (!message || message.type !== 'payment_report' || !message.paymentData) {
-        client.emit('error', { message: 'Không tìm thấy tin nhắn báo cáo' });
-        return;
+      if (!message || message.roomId !== room.id || message.type !== 'payment_report' || !message.paymentData) {
+        throw new Error('Không tìm thấy tin nhắn báo cáo');
       }
 
       // Only winner or the specific payer can toggle paid status
-      const isWinner = client.userId === message.paymentData.winnerId;
-      const isPayer = data.payerUserId === client.userId;
+      const isWinner = userId === message.paymentData.winnerId;
+      const isPayer = data.payerUserId === userId;
 
       if (!isWinner && !isPayer) {
-        client.emit('error', { message: 'Bạn không có quyền thay đổi trạng thái này' });
-        return;
+        throw new Error('Bạn không có quyền thay đổi trạng thái này');
       }
 
       // Update the payment status
       const updatedMessage = await this.chatService.updatePaymentStatus(
         messageId,
         data.payerUserId,
-        data.paid,
+        data.paid === true,
       );
 
       if (!updatedMessage) {
-        client.emit('error', { message: 'Không thể cập nhật trạng thái thanh toán' });
-        return;
+        throw new Error('Không thể cập nhật trạng thái thanh toán');
       }
 
       // Broadcast the update to all players in the room
-      this.server.to(`room:${client.currentRoomId}`).emit('payment:status-updated', {
+      this.server.to(`room:${room.id}`).emit('payment:status-updated', {
         roomCode: data.roomCode,
         messageId: data.messageId,
         payerUserId: data.payerUserId,
-        paid: data.paid,
-        updatedBy: client.userId,
+        paid: data.paid === true,
+        updatedBy: userId,
       });
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to toggle payment';
-      client.emit('error', { message });
-    }
+    });
   }
 
   private callAndBroadcastNumber(sessionId: number, roomId: number): void {
+    // Not active (paused, claimed, finished) is not the same as out of numbers
+    if (this.gameService.getState(sessionId).status !== 'active') return;
+
     const number = this.gameService.callNextNumber(sessionId);
     if (number === null) {
       this.stopAutoCall(sessionId);
@@ -1086,13 +1312,26 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       remaining: state.remainingNumbers.length,
     });
 
-    // Check near-wins for all players after each number called
-    this.checkAndBroadcastNearWins(sessionId, roomId).catch((err) => {
-      // Non-critical: don't break the game flow
-    });
+    this.refreshNearWins(sessionId, roomId);
   }
 
-  private async checkAndBroadcastNearWins(sessionId: number, roomId: number): Promise<void> {
+  /**
+   * Recompute who is "đang đợi" and tell the room about every change, including back to 0.
+   * Runs after a call, a tick, an untick or a penalty. Queued per session so that an older,
+   * slower run cannot overwrite a newer result.
+   */
+  private refreshNearWins(sessionId: number, roomId: number, onlyUserId?: number): void {
+    const previous = this.nearWinQueues.get(sessionId) ?? Promise.resolve();
+    const next = previous
+      .then(() => this.broadcastNearWinChanges(sessionId, roomId, onlyUserId))
+      .catch((err) => {
+        // Non-critical: don't break the game flow
+        this.logger.warn(`Near-win check failed: ${err}`);
+      });
+    this.nearWinQueues.set(sessionId, next);
+  }
+
+  private async broadcastNearWinChanges(sessionId: number, roomId: number, onlyUserId?: number): Promise<void> {
     const state = this.gameService.getState(sessionId);
     const calledSet = new Set(state.calledNumbers);
 
@@ -1106,65 +1345,78 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     // Collect userId -> sheetIds from purchased sheets
     const userSheets = new Map<number, number[]>();
     for (const [sheetId, userId] of state.purchasedSheets) {
+      if (onlyUserId !== undefined && userId !== onlyUserId) continue;
       if (!userSheets.has(userId)) userSheets.set(userId, []);
       userSheets.get(userId)!.push(sheetId);
     }
 
+    let counts = this.nearWinCounts.get(sessionId);
+    if (!counts) this.nearWinCounts.set(sessionId, (counts = new Map()));
+
     for (const [userId, sheetIds] of userSheets) {
-      // Skip penalized players
-      if (state.penalizedPlayers.has(userId)) continue;
-
-      let totalNearWinCount = 0;
-      for (const sheetId of sheetIds) {
-        const sheet = await this.ticketService.getSheetById(sheetId);
-        if (!sheet) continue;
-
-        const tickets = [sheet.ticket1, sheet.ticket2, sheet.ticket3].filter(Boolean);
-        for (const ticket of tickets) {
-          const ticketData: TicketData = {
-            id: ticket.id,
-            ticketNumber: ticket.ticketNumber,
-            colorGroup: ticket.colorGroup as TicketData['colorGroup'],
-            rows: [ticket.row1, ticket.row2, ticket.row3] as TicketData['rows'],
-          };
-
-          // Build the intersection of called ∩ marked for this user's ticket
-          const markedNumbers = await this.gameService.getMarkedNumbersForTicket(sessionId, userId, ticket.id);
-          const effectiveSet = new Set<number>();
-          for (const num of calledSet) {
-            if (markedNumbers.has(num)) {
-              effectiveSet.add(num);
-            }
+      let count = 0;
+      if (!state.penalizedPlayers.has(userId)) {
+        const tickets: TicketData[] = [];
+        const marked = new Map<number, Set<number>>();
+        for (const sheetId of sheetIds) {
+          const sheet = await this.ticketService.getSheetById(sheetId);
+          if (!sheet) continue;
+          for (const ticket of [sheet.ticket1, sheet.ticket2, sheet.ticket3].filter(Boolean)) {
+            tickets.push({
+              id: ticket.id,
+              ticketNumber: ticket.ticketNumber,
+              colorGroup: ticket.colorGroup as TicketData['colorGroup'],
+              rows: [ticket.row1, ticket.row2, ticket.row3] as TicketData['rows'],
+            });
+            marked.set(ticket.id, await this.gameService.getMarkedNumbersForTicket(sessionId, userId, ticket.id));
           }
-
-          const nearWins = checkNearWins(ticketData, effectiveSet, enabledWinTypes);
-          totalNearWinCount += nearWins.length;
         }
+        count = getWaitingNumbers(tickets, calledSet, marked, enabledWinTypes).length;
       }
 
-      if (totalNearWinCount > 0) {
-        const user = await this.userService.findById(userId);
-        this.server.to(`room:${roomId}`).emit('player:near-win', {
-          userId,
-          displayName: user.displayName || user.username,
-          avatarUrl: user.avatarUrl,
-          nearWinCount: totalNearWinCount,
-        });
-      }
+      if (count === (counts.get(userId) ?? 0)) continue;
+      counts.set(userId, count);
+
+      const user = await this.userService.findById(userId);
+      this.server.to(`room:${roomId}`).emit('player:near-win', {
+        userId,
+        displayName: user.displayName || user.username,
+        avatarUrl: user.avatarUrl,
+        nearWinCount: count,
+      });
     }
+  }
+
+  private isAutoCallEnabled(sessionId: number, room: RoomEntity): boolean {
+    const { status } = this.gameService.getState(sessionId);
+    if (status === 'preparing' || status === 'finished') return false;
+    return this.autoCallWanted.get(sessionId) ?? room.callMode === 'auto';
+  }
+
+  /** Start the timer of a running game if auto-call is wanted and none is running */
+  private ensureAutoCall(sessionId: number, room: RoomEntity): void {
+    if (this.autoCallTimers.has(sessionId)) return;
+    if (this.gameService.getState(sessionId).status !== 'active') return;
+    if (!this.isAutoCallEnabled(sessionId, room)) return;
+    this.startAutoCall(sessionId, room.id, room.autoCallInterval);
   }
 
   private startAutoCall(sessionId: number, roomId: number, intervalSeconds: number): void {
     this.stopAutoCall(sessionId);
 
     const timer = setInterval(() => {
-      const state = this.gameService.getState(sessionId);
-      if (state.status !== 'active') {
+      // An exception in a timer would take the whole server down
+      try {
+        if (this.gameService.getState(sessionId).status !== 'active') {
+          this.stopAutoCall(sessionId);
+          return;
+        }
+        this.callAndBroadcastNumber(sessionId, roomId);
+      } catch (error) {
+        this.logger.warn(`Auto-call for session ${sessionId} stopped: ${error}`);
         this.stopAutoCall(sessionId);
-        return;
       }
-      this.callAndBroadcastNumber(sessionId, roomId);
-    }, intervalSeconds * 1000);
+    }, Math.max(1, intervalSeconds || 0) * 1000);
 
     this.autoCallTimers.set(sessionId, timer);
   }
@@ -1286,16 +1538,18 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private async announceWinner(
     sessionId: number,
     winnerId: number,
-    roomId: number,
-    room: any,
+    room: RoomEntity,
   ): Promise<void> {
+    const roomId = room.id;
     const state = this.gameService.getState(sessionId);
-    const result = await this.gameService.approveKinhForUser(sessionId, winnerId);
+    const result = await this.gameService.approveKinhForUser(sessionId, winnerId, room.pricePerSheet);
+    this.stopAutoCall(sessionId);
+    await this.setRoomStatus(room, 'waiting');
     await this.userService.incrementWinCount(winnerId);
     const winner = await this.userService.findById(winnerId);
     const payments = this.gameService.calculatePayments(
       sessionId,
-      room.pricePerSheet,
+      state.pricePerSheet ?? room.pricePerSheet,
       winnerId,
     );
 
@@ -1324,7 +1578,6 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
 
     const totalWinAmount = paymentReport.reduce((sum, p) => sum + p.amount, 0);
-    const winnerSocketId = this.userSockets.get(winnerId);
 
     this.server.to(`room:${roomId}`).emit('kinh:winner-announcement', {
       winnerId,
@@ -1337,23 +1590,18 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       totalWinAmount,
     });
 
-    if (winnerSocketId) {
-      this.server.to(winnerSocketId).emit('kinh:you-won', {
-        winType: result.winType,
-        ticketId: result.winningTicketId,
-      });
-    }
+    this.server.to(userChannel(winnerId)).emit('kinh:you-won', {
+      winType: result.winType,
+      ticketId: result.winningTicketId,
+    });
 
     for (const payment of payments) {
-      const socketId = this.userSockets.get(payment.userId);
-      if (socketId) {
-        this.server.to(socketId).emit('payment:required', {
-          amount: payment.amount,
-          winnerId,
-          winnerDisplayName: winner.displayName || winner.username,
-          winnerQrCodeUrl: winner.qrCodeUrl,
-        });
-      }
+      this.server.to(userChannel(payment.userId)).emit('payment:required', {
+        amount: payment.amount,
+        winnerId,
+        winnerDisplayName: winner.displayName || winner.username,
+        winnerQrCodeUrl: winner.qrCodeUrl,
+      });
     }
 
     // Auto-send payment report chat message
@@ -1398,6 +1646,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private async resolveChallenge(sessionId: number, roomId: number): Promise<void> {
     this.gameService.clearChallengeTimer(sessionId);
+    const challenge = this.gameService.getState(sessionId).challenge;
     const { winnerId, picks, allCardValues } = this.gameService.resolveChallengeWinner(sessionId);
 
     // Build picks with display names
@@ -1415,71 +1664,73 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
     const winnerUser = winnerId > 0 ? await this.userService.findById(winnerId) : null;
 
-    this.server.to(`room:${roomId}`).emit('challenge:result', {
+    const result = {
       winnerId,
       winnerDisplayName: winnerUser ? (winnerUser.displayName || winnerUser.username) : '',
       picks: picksWithNames,
       allCardValues,
-    });
+    };
+    if (challenge) challenge.result = result;
+    this.server.to(`room:${roomId}`).emit('challenge:result', result);
 
     // Auto-approve winner after 4s delay
     if (winnerId > 0) {
-      setTimeout(async () => {
-        try {
-          const room = await this.roomService.findById(roomId);
-          await this.announceWinner(sessionId, winnerId, roomId, room);
-        } catch (err) {
-          this.logger.error('Failed to auto-approve challenge winner', err);
-        }
+      setTimeout(() => {
+        this.inRoom(roomId, async () => {
+          // The owner may have approved, rejected or reset in the meantime
+          if (!this.gameService.isCurrentSession(sessionId, roomId)) return;
+          const { kinhClaims } = this.gameService.getState(sessionId);
+          if (!kinhClaims.some((c) => c.userId === winnerId)) return;
+          await this.announceWinner(sessionId, winnerId, await this.roomService.findById(roomId));
+        }).catch((err) => this.logger.error('Failed to auto-approve challenge winner', err));
       }, 4000);
     }
   }
 
   private async resolveChallengeTimeout(sessionId: number, roomId: number): Promise<void> {
     try {
-      const state = this.gameService.getState(sessionId);
-      if (!state.challenge || state.challenge.status !== 'picking') return;
+      await this.inRoom(roomId, async () => {
+        if (!this.gameService.isCurrentSession(sessionId, roomId)) return;
+        const state = this.gameService.getState(sessionId);
+        if (!state.challenge || state.challenge.status !== 'picking') return;
 
-      // Auto-pick cards for non-pickers, sorted by username alphabetically
-      const nonPickerIds = state.challenge.participantIds.filter(
-        (id) => !state.challenge!.picks.has(id),
-      );
-
-      if (nonPickerIds.length > 0) {
-        // Get usernames for sorting
-        const nonPickerUsers = await Promise.all(
-          nonPickerIds.map(async (uid) => {
-            const u = await this.userService.findById(uid);
-            return { userId: uid, username: (u.displayName || u.username).toLowerCase() };
-          }),
+        // Auto-pick cards for non-pickers, sorted by username alphabetically
+        const nonPickerIds = state.challenge.participantIds.filter(
+          (id) => !state.challenge!.picks.has(id),
         );
-        nonPickerUsers.sort((a, b) => a.username.localeCompare(b.username));
 
-        // Find available card indices (not already taken)
-        const takenIndices = new Set(
-          Array.from(state.challenge.picks.values()).map((p) => p.cardIndex),
-        );
-        const availableIndices = [];
-        for (let i = 0; i < state.challenge.cards.length; i++) {
-          if (!takenIndices.has(i)) availableIndices.push(i);
+        if (nonPickerIds.length > 0) {
+          // Get usernames for sorting
+          const nonPickerUsers = await Promise.all(
+            nonPickerIds.map(async (uid) => {
+              const u = await this.userService.findById(uid);
+              return { userId: uid, username: (u.displayName || u.username).toLowerCase() };
+            }),
+          );
+          nonPickerUsers.sort((a, b) => a.username.localeCompare(b.username));
+
+          // Find available card indices (not already taken)
+          const takenIndices = new Set(
+            Array.from(state.challenge.picks.values()).map((p) => p.cardIndex),
+          );
+          const availableIndices: number[] = [];
+          for (let i = 0; i < state.challenge.cards.length; i++) {
+            if (!takenIndices.has(i)) availableIndices.push(i);
+          }
+
+          // Auto-assign cards in order
+          for (let i = 0; i < nonPickerUsers.length && i < availableIndices.length; i++) {
+            const cardIndex = availableIndices[i];
+            const value = state.challenge.cards[cardIndex];
+            state.challenge.picks.set(nonPickerUsers[i].userId, { cardIndex, value });
+          }
         }
 
-        // Auto-assign cards in order
-        for (let i = 0; i < nonPickerUsers.length && i < availableIndices.length; i++) {
-          const cardIndex = availableIndices[i];
-          const value = state.challenge.cards[cardIndex];
-          state.challenge.picks.set(nonPickerUsers[i].userId, { cardIndex, value });
-        }
-      }
-
-      // Resolve with all picks (manual + auto-assigned)
-      await this.resolveChallenge(sessionId, roomId);
+        // Resolve with all picks (manual + auto-assigned)
+        await this.resolveChallenge(sessionId, roomId);
+      });
     } catch (err) {
       this.logger.error('Failed to resolve challenge timeout', err);
     }
-  }
-
-  private findActiveSessionForRoom(roomId: number) {
-    return this.gameService.findSessionForRoom(roomId);
   }
 }

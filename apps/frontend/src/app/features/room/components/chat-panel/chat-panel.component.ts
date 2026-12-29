@@ -2,7 +2,7 @@ import { Component, inject, ElementRef, ViewChild, AfterViewChecked, signal, Hos
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { iconoirChatBubble, iconoirSend, iconoirCheck, iconoirTrophy, iconoirEmoji, iconoirNavArrowDown } from '@ng-icons/iconoir';
+import { iconoirChatBubble, iconoirSend, iconoirCheck, iconoirEmoji, iconoirNavArrowDown } from '@ng-icons/iconoir';
 import { ChatService } from '@app/core/services/chat.service';
 import { AuthService } from '@app/core/services/auth.service';
 import { StickerService, Sticker, StickerCategory } from '@app/core/services/sticker.service';
@@ -12,7 +12,7 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
   selector: 'app-chat-panel',
   standalone: true,
   imports: [CommonModule, FormsModule, NgIcon],
-  viewProviders: [provideIcons({ iconoirChatBubble, iconoirSend, iconoirCheck, iconoirTrophy, iconoirEmoji, iconoirNavArrowDown })],
+  viewProviders: [provideIcons({ iconoirChatBubble, iconoirSend, iconoirCheck, iconoirEmoji, iconoirNavArrowDown })],
   template: `
     <div class="chat-panel">
       <div class="messages-container" #messagesContainer (scroll)="onScroll()">
@@ -33,24 +33,10 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
               @if (message.type === 'system') {
                 <div class="system-content">{{ message.content }}</div>
               } @else if (message.type === 'payment_report' && message.paymentData) {
-                <div class="payment-report-card" [style]="getCardStyle(message.id)">
+                <div class="payment-report-card">
                   <div class="payment-header">
-                    <ng-icon name="iconoirTrophy" class="trophy-icon"></ng-icon>
-                    <span class="winner-label">{{ getWinTypeLabel(message.paymentData.winType) }}</span>
-                  </div>
-
-                  <div class="winner-info">
-                    <div class="winner-avatar">
-                      @if (message.paymentData.winnerAvatar) {
-                        <img [src]="message.paymentData.winnerAvatar" [alt]="message.paymentData.winnerName" />
-                      } @else {
-                        <span>{{ message.paymentData.winnerName?.charAt(0) || '?' }}</span>
-                      }
-                    </div>
-                    <div class="winner-details">
-                      <span class="winner-name">{{ message.paymentData.winnerName }}</span>
-                      <span class="total-amount">+{{ formatCurrency(message.paymentData.totalAmount) }}</span>
-                    </div>
+                    <span class="winner-label">{{ message.paymentData.winnerName }} · {{ getWinTypeLabel(message.paymentData.winType) }}</span>
+                    <span class="total-amount t-num">+{{ formatCurrency(message.paymentData.totalAmount) }}</span>
                   </div>
 
                   @if (message.paymentData.winnerQrCodeUrl) {
@@ -60,7 +46,6 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
                   }
 
                   <div class="payers-list">
-                    <div class="payers-header">Danh sách thanh toán</div>
                     @for (payer of message.paymentData.payers; track payer.userId) {
                       <div
                         class="payer-item"
@@ -68,11 +53,6 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
                         [class.clickable]="canTogglePaid(message.paymentData, payer)"
                         (click)="onTogglePaid(message, payer)"
                       >
-                        <div class="payer-checkbox">
-                          @if (payer.paid) {
-                            <ng-icon name="iconoirCheck" class="check-icon"></ng-icon>
-                          }
-                        </div>
                         <div class="payer-avatar">
                           @if (payer.avatarUrl) {
                             <img [src]="payer.avatarUrl" [alt]="payer.displayName" />
@@ -82,9 +62,19 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
                         </div>
                         <div class="payer-info">
                           <span class="payer-name">{{ payer.displayName }}</span>
-                          <span class="payer-sheets">{{ payer.sheetCount }} tờ</span>
+                          <span class="payer-sheets">{{ payer.sheetCount }} tờ · {{ formatCurrency(payer.amount) }}</span>
                         </div>
-                        <span class="payer-amount">{{ formatCurrency(payer.amount) }}</span>
+                        @if (canTogglePaid(message.paymentData, payer)) {
+                          <button type="button" class="paid-toggle" [class.done]="payer.paid" [attr.aria-pressed]="payer.paid">
+                            @if (payer.paid) {
+                              <ng-icon name="iconoirCheck"></ng-icon> Đã trả
+                            } @else {
+                              {{ payer.userId === currentUserId ? 'Tôi đã trả' : 'Đánh dấu đã trả' }}
+                            }
+                          </button>
+                        } @else {
+                          <span class="paid-status" [class.done]="payer.paid">{{ payer.paid ? 'Đã trả' : 'Chưa trả' }}</span>
+                        }
                       </div>
                     }
                   </div>
@@ -107,7 +97,7 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
                       <span class="sender-name">
                         {{ message.senderName }}
                         @if (message.senderWinCount && message.senderWinCount > 0) {
-                          <span class="win-count-badge" [ngClass]="'rank-' + getRank(message.senderWinCount)">{{ getRankIcon(message.senderWinCount) }} {{ message.senderWinCount }}</span>
+                          <span class="win-count-badge" [ngClass]="'rank-' + getRank(message.senderWinCount)"><svg viewBox="0 0 24 24" width="9" height="9" fill="currentColor" aria-hidden="true"><path d="M12 2l3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9z" /></svg> {{ message.senderWinCount }}</span>
                         }
                       </span>
                     }
@@ -126,15 +116,16 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
                   </div>
                 }
                 <div class="message-content">
+                  <div class="message-bubble">
                   @if (message.senderId !== currentUserId) {
                     <span class="sender-name">
                       {{ message.senderName }}
                       @if (message.senderWinCount && message.senderWinCount > 0) {
-                        <span class="win-count-badge" [ngClass]="'rank-' + getRank(message.senderWinCount)">{{ getRankIcon(message.senderWinCount) }} {{ message.senderWinCount }}</span>
+                        <span class="win-count-badge" [ngClass]="'rank-' + getRank(message.senderWinCount)"><svg viewBox="0 0 24 24" width="9" height="9" fill="currentColor" aria-hidden="true"><path d="M12 2l3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9z" /></svg> {{ message.senderWinCount }}</span>
                       }
                     </span>
                   }
-                  <div class="message-bubble">{{ message.content }}</div>
+                  {{ message.content }}</div>
                   <span class="message-time">{{ formatTime(message.timestamp) }}</span>
                 </div>
               }
@@ -145,7 +136,7 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
 
       <!-- Scroll to bottom floating button -->
       @if (showScrollButton()) {
-        <button class="scroll-to-bottom-btn" (click)="scrollToBottomClick()">
+        <button type="button" class="scroll-to-bottom-btn" (click)="scrollToBottomClick()" aria-label="Xuống tin mới nhất">
           <ng-icon name="iconoirNavArrowDown"></ng-icon>
         </button>
       }
@@ -161,883 +152,241 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
         </div>
       }
 
-      <!-- Sticker Picker Panel -->
+      <!-- Sticker Picker: sheet above the input on phones, centred card from tablet up -->
       @if (showStickerPicker()) {
-        <div class="sticker-picker" (click)="$event.stopPropagation()">
+        <div class="sticker-scrim" aria-hidden="true"></div>
+        <div class="sticker-picker" role="dialog" aria-label="Bảng sticker" (click)="$event.stopPropagation()">
           <div class="sticker-categories">
             @for (cat of stickerCategories(); track cat.id) {
               <button
+                type="button"
                 class="category-btn"
                 [class.active]="selectedCategorySlug() === cat.slug"
                 (click)="selectCategory(cat.slug)"
               >
-                {{ cat.icon }}
+                {{ cat.name }}
               </button>
             }
           </div>
           <div class="sticker-grid">
             @for (sticker of filteredStickers(); track sticker.stickerId) {
-              <button class="sticker-item" (click)="sendSticker(sticker.stickerId)">
-                <img [src]="sticker.url" [alt]="sticker.stickerId" loading="lazy" />
+              <button type="button" class="sticker-item" [disabled]="!chatService.ready()" (click)="sendSticker(sticker.stickerId)">
+                <img [src]="sticker.url" [alt]="sticker.name" loading="lazy" />
               </button>
+            } @empty {
+              <p class="sticker-empty">Chưa có sticker nào</p>
             }
           </div>
         </div>
       }
 
       <form class="input-area" (submit)="sendMessage($event)">
-        <button type="button" class="sticker-btn" (click)="toggleStickerPicker($event)">
+        <button type="button" class="sticker-btn" (click)="toggleStickerPicker($event)" aria-label="Sticker">
           <ng-icon name="iconoirEmoji"></ng-icon>
         </button>
         <input
           type="text"
           [(ngModel)]="newMessage"
           name="message"
-          placeholder="Nhập tin nhắn..."
+          [placeholder]="chatService.ready() ? 'Nhắn cả phòng...' : 'Đang kết nối lại...'"
           autocomplete="off"
           maxlength="500"
           (input)="onTyping()"
           (blur)="onStopTyping()"
           (focus)="closeStickerPicker()"
         />
-        <button type="submit" [disabled]="!newMessage.trim()">
+        <button type="submit" class="send-btn" [disabled]="!chatService.ready() || !newMessage.trim()" aria-label="Gửi">
           <ng-icon name="iconoirSend"></ng-icon>
         </button>
       </form>
     </div>
   `,
   styles: [`
-    :host {
-      display: flex;
-      flex-direction: column;
-      flex: 1;
-      min-height: 0;
-    }
-
+    :host { display: flex; flex-direction: column; flex: 1; min-height: 0; }
     .chat-panel {
-      display: flex;
-      flex-direction: column;
-      flex: 1;
-      min-height: 0;
-      background: #242526;
-      position: relative;
+      display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative;
+      background: var(--card); color: var(--ink);
     }
-
     .messages-container {
-      flex: 1;
-      overflow-y: auto;
-      overflow-x: hidden;
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
+      flex: 1; overflow-y: auto; overflow-x: hidden; padding: 12px;
+      display: flex; flex-direction: column; gap: 8px;
     }
-
     .no-messages {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      color: #65676B;
-      text-align: center;
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; color: var(--muted); gap: 4px;
     }
+    .chat-icon { font-size: 48px; margin-bottom: 8px; opacity: 0.5; }
+    .no-messages .hint { font-size: 12px; }
 
-    .chat-icon {
-      font-size: 48px;
-      margin-bottom: 12px;
-      opacity: 0.5;
-    }
-
-    .no-messages p {
-      margin: 4px 0;
-    }
-
-    .no-messages .hint {
-      font-size: 12px;
-      color: #8A8D91;
-    }
-
-    .message {
-      display: flex;
-      gap: 8px;
-      max-width: 85%;
-      min-width: 0;
-    }
-
-    .message.own-message {
-      align-self: flex-end;
-      flex-direction: row-reverse;
-    }
-
-    .message.system-message {
-      align-self: center;
-      max-width: 100%;
-    }
-
-    .system-content {
-      font-size: 11px;
-      color: #8A8D91;
-      background: rgba(255, 255, 255, 0.05);
-      padding: 4px 12px;
-      border-radius: 12px;
-      text-align: center;
-    }
+    .message { display: flex; align-items: flex-end; gap: 8px; max-width: 85%; min-width: 0; }
+    .message.own-message { align-self: flex-end; flex-direction: row-reverse; }
+    .message.system-message { align-self: center; max-width: 100%; }
+    .system-content { font-size: 12px; color: var(--muted); text-align: center; padding: 2px 8px; }
 
     .message-avatar {
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      background: #3A3B3C;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
+      width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--green); color: #fff; font-size: 13px; font-weight: 700;
     }
+    .message-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
 
-    .message-avatar img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      border-radius: 50%;
-    }
-
-    .message-avatar span {
-      color: #B0B3B8;
-      font-size: 12px;
-      font-weight: 600;
-    }
-
-    .message-content {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      min-width: 0;
-      overflow: hidden;
-    }
-
-    .sender-name {
-      font-size: 12px;
-      font-weight: 500;
-      color: #B0B3B8;
-      padding-left: 8px;
-      max-width: 200px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      display: flex;
-      align-items: center;
-    }
-
+    .message-content { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+    .own-message .message-content { align-items: flex-end; }
     .message-bubble {
-      background: #3A3B3C;
-      color: #E4E6EB;
-      padding: 8px 12px;
-      border-radius: 18px;
-      font-size: 14px;
-      line-height: 1.4;
-      word-wrap: break-word;
-      word-break: break-word;
-      overflow-wrap: anywhere;
-      max-width: 100%;
+      max-width: 100%; padding: 6px 12px 8px; border-radius: 16px;
+      background: var(--paper); color: var(--ink);
+      font-size: 14px; line-height: 1.4; word-break: break-word; overflow-wrap: anywhere;
     }
-
-    .own-message .message-bubble {
-      background: #1877F2;
-      color: #fff;
-    }
-
-    .message-time {
-      font-size: 10px;
-      color: #65676B;
-      padding: 0 8px;
-    }
-
-    .own-message .message-time {
-      text-align: right;
-    }
+    .own-message .message-bubble { background: var(--red); color: var(--card); padding: 8px 12px; border-bottom-right-radius: 6px; }
+    .sender-name { display: flex; align-items: center; max-width: 200px; font-size: 11px; font-weight: 700; color: var(--green); white-space: nowrap; overflow: hidden; }
+    .message-time { font-size: 10px; color: var(--muted); padding: 0 6px; }
 
     .typing-indicator {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 12px;
-      color: #8A8D91;
-      font-size: 12px;
-      background: #2D2E2F;
-      border-top: 1px solid #3A3B3C;
-      flex-shrink: 0;
+      display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+      padding: 4px 12px; font-size: 12px; color: var(--muted);
     }
-
-    .typing-dots {
-      display: flex;
-      gap: 3px;
-    }
-
-    .typing-dots span {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: #8A8D91;
-      animation: typing-bounce 1.4s infinite ease-in-out both;
-    }
-
-    .typing-dots span:nth-child(1) {
-      animation-delay: -0.32s;
-    }
-
-    .typing-dots span:nth-child(2) {
-      animation-delay: -0.16s;
-    }
-
+    .typing-dots { display: flex; gap: 3px; }
+    .typing-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: typing-bounce 1.4s infinite ease-in-out both; }
+    .typing-dots span:nth-child(1) { animation-delay: -0.32s; }
+    .typing-dots span:nth-child(2) { animation-delay: -0.16s; }
     @keyframes typing-bounce {
-      0%, 80%, 100% {
-        transform: scale(0.6);
-        opacity: 0.5;
-      }
-      40% {
-        transform: scale(1);
-        opacity: 1;
-      }
+      0%, 80%, 100% { transform: scale(0.6); opacity: 0.5; }
+      40% { transform: scale(1); opacity: 1; }
     }
 
     .input-area {
-      display: flex;
-      gap: 8px;
-      padding: 12px;
-      border-top: 1px solid #3A3B3C;
-      background: #242526;
-      flex-shrink: 0;
+      display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+      padding: 10px; border-top: 1px solid var(--line); background: var(--card);
     }
-
     .input-area input {
-      flex: 1;
-      background: #3A3B3C;
-      border: none;
-      border-radius: 20px;
-      padding: 10px 16px;
-      color: #E4E6EB;
-      font-size: 14px;
-      outline: none;
+      flex: 1; min-width: 0; min-height: 48px; padding: 0 16px; border-radius: 24px;
+      background: var(--card); border: 1px solid var(--line); color: var(--ink); font-size: 16px;
     }
-
-    .input-area input::placeholder {
-      color: #65676B;
+    .sticker-btn, .send-btn {
+      width: 48px; height: 48px; flex-shrink: 0; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center; font-size: 22px;
     }
+    .sticker-btn { background: var(--paper); color: var(--red); }
+    .send-btn { background: var(--red); color: var(--gold); }
 
-    .input-area input:focus {
-      box-shadow: 0 0 0 2px rgba(24, 119, 242, 0.3);
-    }
-
-    .input-area button {
-      width: 40px;
-      height: 40px;
-      border-radius: 50%;
-      background: #1877F2;
-      border: none;
-      color: #fff;
-      font-size: 16px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: background 0.2s, transform 0.1s;
-    }
-
-    .input-area button:hover:not(:disabled) {
-      background: #166FE5;
-    }
-
-    .input-area button:active:not(:disabled) {
-      transform: scale(0.95);
-    }
-
-    .input-area button:disabled {
-      background: #3A3B3C;
-      color: #65676B;
-      cursor: not-allowed;
-    }
-
-    /* Scrollbar styling */
-    .messages-container::-webkit-scrollbar {
-      width: 6px;
-    }
-
-    .messages-container::-webkit-scrollbar-track {
-      background: transparent;
-    }
-
-    .messages-container::-webkit-scrollbar-thumb {
-      background: #3A3B3C;
-      border-radius: 3px;
-    }
-
-    .messages-container::-webkit-scrollbar-thumb:hover {
-      background: #4E4F50;
-    }
-
-    /* Payment Report Styles */
-    .message.payment-message {
-      max-width: 100%;
-      width: 100%;
-    }
-
+    /* Payment report card */
+    .message.payment-message { width: 100%; max-width: 100%; }
     .payment-report-card {
-      background: linear-gradient(135deg, #1a472a 0%, #2d5a3e 100%);
-      border-radius: 12px;
-      padding: 12px;
-      width: 100%;
-      border: 1px solid rgba(76, 175, 80, 0.3);
+      width: 100%; overflow: hidden; border: 2px solid var(--red);
+      border-radius: var(--radius-card); background: var(--card);
     }
-
     .payment-header {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 12px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px;
+      padding: 8px 12px; background: var(--red); color: var(--gold);
     }
-
-    .trophy-icon {
-      font-size: 20px;
-      color: #FFD700;
-    }
-
-    .winner-label {
-      font-weight: 600;
-      color: #FFD700;
-      font-size: 14px;
-    }
-
-    .winner-info {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 12px;
-    }
-
-    .winner-avatar {
-      width: 48px;
-      height: 48px;
-      border-radius: 50%;
-      background: #3A3B3C;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      border: 2px solid #FFD700;
-    }
-
-    .winner-avatar img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      border-radius: 50%;
-    }
-
-    .winner-avatar span {
-      color: #FFD700;
-      font-size: 18px;
-      font-weight: 600;
-    }
-
-    .winner-details {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      flex: 1;
-      min-width: 0;
-    }
-
-    .winner-name {
-      color: #fff;
-      font-weight: 600;
-      font-size: 16px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .total-amount {
-      color: var(--accent-color, #4CAF50);
-      font-weight: 700;
-      font-size: 18px;
-    }
-
-    .qr-section {
-      display: flex;
-      justify-content: center;
-      padding: 12px;
-      background: #fff;
-      border-radius: 8px;
-      margin-bottom: 12px;
-    }
-
-    .qr-code {
-      max-width: 150px;
-      max-height: 150px;
-      width: 100%;
-      height: auto;
-    }
-
-    .payers-list {
-      background: rgba(0, 0, 0, 0.2);
-      border-radius: 8px;
-      padding: 8px;
-    }
-
-    .payers-header {
-      font-size: 12px;
-      color: #8A8D91;
-      margin-bottom: 8px;
-      padding-left: 4px;
-    }
-
-    .payer-item {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px;
-      border-radius: 8px;
-      transition: background 0.2s;
-    }
-
-    .payer-item.clickable {
-      cursor: pointer;
-    }
-
-    .payer-item.clickable:hover {
-      background: rgba(255, 255, 255, 0.1);
-    }
-
-    .payer-item.paid {
-      opacity: 0.7;
-    }
-
-    .payer-item.paid .payer-name,
-    .payer-item.paid .payer-amount {
-      text-decoration: line-through;
-    }
-
-    .payer-checkbox {
-      width: 20px;
-      height: 20px;
-      border: 2px solid #65676B;
-      border-radius: 4px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      background: transparent;
-      transition: all 0.2s;
-    }
-
-    .payer-item.paid .payer-checkbox {
-      background: var(--accent-color, #4CAF50);
-      border-color: var(--accent-color, #4CAF50);
-    }
-
-    .check-icon {
-      font-size: 14px;
-      color: #fff;
-    }
-
+    .winner-label { min-width: 0; font-family: var(--font-head); font-size: 14px; overflow-wrap: anywhere; }
+    .total-amount { font-size: 18px; white-space: nowrap; }
+    .qr-section { display: flex; justify-content: center; padding: 10px; background: #fff; border-bottom: 1px solid var(--line); }
+    .qr-code { width: 100%; max-width: 150px; max-height: 150px; height: auto; }
+    .payer-item { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 4px 10px; }
+    .payer-item + .payer-item { border-top: 1px solid var(--line); }
+    .payer-item.clickable { cursor: pointer; }
+    .payer-item.clickable:hover { background: var(--paper); }
     .payer-avatar {
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      background: #3A3B3C;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
+      width: 28px; height: 28px; flex-shrink: 0; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--green); color: #fff; font-size: 11px; font-weight: 700;
     }
-
-    .payer-avatar img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      border-radius: 50%;
+    .payer-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+    .payer-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .payer-name { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .payer-sheets { font-size: 12px; color: var(--muted); }
+    .paid-toggle {
+      display: flex; align-items: center; justify-content: center; gap: 4px; flex-shrink: 0;
+      min-height: 44px; padding: 0 14px; border-radius: 22px; font-size: 13px; font-weight: 700;
+      background: var(--gold); color: var(--ink);
     }
+    .paid-toggle.done { background: transparent; color: var(--green); }
+    .paid-status { flex-shrink: 0; font-size: 13px; font-weight: 700; color: var(--red); }
+    .paid-status.done { color: var(--green); }
+    .payment-time { padding: 2px 10px 4px; font-size: 10px; color: var(--muted); text-align: right; border-top: 1px solid var(--line); }
 
-    .payer-avatar span {
-      color: #B0B3B8;
-      font-size: 11px;
-      font-weight: 600;
-    }
+    /* Sticker messages */
+    .sticker-message { display: flex; align-items: flex-end; gap: 8px; }
+    .sticker-message.own-sticker { flex-direction: row-reverse; }
+    .sticker-content { display: flex; flex-direction: column; gap: 2px; }
+    .own-sticker .sticker-content { align-items: flex-end; }
+    .sticker-image { width: 110px; height: 110px; object-fit: contain; }
 
-    .payer-info {
-      display: flex;
-      flex-direction: column;
-      flex: 1;
-      min-width: 0;
-    }
-
-    .payer-name {
-      color: #E4E6EB;
-      font-size: 13px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .payer-sheets {
-      font-size: 11px;
-      color: #8A8D91;
-    }
-
-    .payer-amount {
-      color: #E4E6EB;
-      font-size: 13px;
-      font-weight: 600;
-      flex-shrink: 0;
-    }
-
-    .payment-time {
-      font-size: 10px;
-      color: rgba(255, 255, 255, 0.5);
-      text-align: right;
-      margin-top: 8px;
-    }
-
-    /* Responsive adjustments */
-    @media (max-width: 480px) {
-      .payment-report-card {
-        padding: 10px;
-      }
-
-      .winner-avatar {
-        width: 40px;
-        height: 40px;
-      }
-
-      .winner-name {
-        font-size: 14px;
-      }
-
-      .total-amount {
-        font-size: 16px;
-      }
-
-      .qr-code {
-        max-width: 120px;
-        max-height: 120px;
-      }
-
-      .payer-item {
-        padding: 6px;
-      }
-
-      .payer-avatar {
-        width: 24px;
-        height: 24px;
-      }
-
-      .payer-name {
-        font-size: 12px;
-      }
-
-      .payer-amount {
-        font-size: 12px;
-      }
-    }
-
-    /* Sticker Message Styles */
-    .sticker-message {
-      display: flex;
-      gap: 8px;
-    }
-
-    .sticker-message.own-sticker {
-      flex-direction: row-reverse;
-    }
-
-    .sticker-content {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
-
-    .sticker-message.own-sticker .sticker-content {
-      align-items: flex-end;
-    }
-
-    .sticker-image {
-      width: 120px;
-      height: 120px;
-      object-fit: contain;
-      border-radius: 8px;
-    }
-
-    /* Sticker Picker Styles */
+    /* Sticker picker */
+    .sticker-scrim { display: none; }
     .sticker-picker {
-      position: absolute;
-      bottom: 70px;
-      left: 12px;
-      right: 12px;
-      max-height: 320px;
-      background: #2D2E2F;
-      border-radius: 12px;
-      border: 1px solid #3A3B3C;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
-      z-index: 100;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
+      position: absolute; left: 0; right: 0; bottom: 69px; z-index: 100;
+      max-height: min(360px, calc(100% - 69px));
+      display: flex; flex-direction: column; overflow: hidden;
+      background: var(--card); border-top: 4px solid var(--gold); border-radius: 22px 22px 0 0;
+      box-shadow: 0 -6px 20px rgba(42, 26, 18, 0.18);
     }
-
     .sticker-categories {
       display: flex;
-      gap: 4px;
-      padding: 8px;
-      border-bottom: 1px solid #3A3B3C;
+      gap: 8px;
+      padding: 10px 10px 6px;
       overflow-x: auto;
       overflow-y: hidden;
       flex-shrink: 0;
+      flex-wrap: nowrap;
       -webkit-overflow-scrolling: touch;
-      scrollbar-width: none;
-      -ms-overflow-style: none;
+      scrollbar-width: thin;
+      scrollbar-color: var(--line) transparent;
     }
-
-    .sticker-categories::-webkit-scrollbar {
-      display: none;
-    }
-
+    .sticker-categories::-webkit-scrollbar { height: 4px; }
+    .sticker-categories::-webkit-scrollbar-track { background: transparent; }
+    .sticker-categories::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }
+    .sticker-categories::-webkit-scrollbar-thumb:hover { background: var(--muted); }
     .category-btn {
-      padding: 6px 12px;
-      border: none;
-      background: transparent;
-      border-radius: 8px;
-      cursor: pointer;
-      font-size: 16px;
-      transition: background 0.2s;
-      flex-shrink: 0;
-      min-width: 40px;
-      min-height: 32px;
+      flex: 1 0 auto; min-width: 72px; min-height: 44px; padding: 0 16px;
+      border-radius: 22px; background: var(--paper); color: var(--ink);
+      font-size: 14px; font-weight: 700; white-space: nowrap;
     }
-
-    .category-btn:hover {
-      background: #3A3B3C;
-    }
-
-    .category-btn.active {
-      background: #1877F2;
-    }
-
+    .category-btn.active { background: var(--red); color: var(--gold); }
     .sticker-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 8px;
-      padding: 8px;
-      overflow-y: auto;
-      overflow-x: hidden;
-      flex: 1;
+      flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 6px 8px 10px;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); gap: 4px; align-content: start;
     }
+    .sticker-item { aspect-ratio: 1; min-width: 0; min-height: 44px; padding: 2px; border-radius: 10px; }
+    .sticker-item:hover { background: var(--paper); }
+    .sticker-empty { grid-column: 1 / -1; padding: 24px 8px; text-align: center; font-size: 14px; color: var(--muted); }
+    .sticker-item img { width: 100%; height: 100%; object-fit: contain; }
 
-    .sticker-item {
-      aspect-ratio: 1;
-      border: none;
-      background: transparent;
-      border-radius: 8px;
-      cursor: pointer;
-      padding: 4px;
-      transition: background 0.2s, transform 0.1s;
-      min-width: 0;
-    }
-
-    .sticker-item:hover {
-      background: #3A3B3C;
-      transform: scale(1.05);
-    }
-
-    .sticker-item img {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-      max-width: 100%;
-    }
-
-    .sticker-btn {
-      width: 40px;
-      height: 40px;
-      border-radius: 50%;
-      background: transparent;
-      border: none;
-      color: #8A8D91;
-      font-size: 20px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: color 0.2s, background 0.2s;
-      flex-shrink: 0;
-    }
-
-    .sticker-btn:hover {
-      color: #E4E6EB;
-      background: #3A3B3C;
-    }
-
-    /* Sticker picker scrollbar */
-    .sticker-grid::-webkit-scrollbar {
-      width: 6px;
-    }
-
-    .sticker-grid::-webkit-scrollbar-track {
-      background: transparent;
-    }
-
-    .sticker-grid::-webkit-scrollbar-thumb {
-      background: #3A3B3C;
-      border-radius: 3px;
-    }
-
-    /* Scroll to bottom button */
     .scroll-to-bottom-btn {
-      position: absolute;
-      bottom: 80px;
-      right: 16px;
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      background: #3A3B3C;
-      border: 1px solid #4E4F50;
-      color: #E4E6EB;
-      font-size: 18px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-      transition: background 0.2s, transform 0.2s;
-      z-index: 50;
+      position: absolute; bottom: 80px; right: 12px; z-index: 50;
+      width: 44px; height: 44px; border-radius: 50%; font-size: 20px;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--card); color: var(--red); border: 1px solid var(--line);
+      box-shadow: 0 2px 8px rgba(42, 26, 18, 0.2);
     }
 
-    .scroll-to-bottom-btn:hover {
-      background: #4E4F50;
-      transform: scale(1.1);
-    }
-
-    .scroll-to-bottom-btn:active {
-      transform: scale(0.95);
-    }
-
-    /* Win count badge styles */
+    /* Win count badge */
     .win-count-badge {
-      font-size: 9px;
-      font-weight: 700;
-      padding: 1px 5px;
-      border-radius: 6px;
-      display: inline-flex;
-      align-items: center;
-      gap: 1px;
-      vertical-align: middle;
-      margin-left: 4px;
+      display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; padding: 0 5px;
+      border: 1px solid currentColor; border-radius: 6px; font-size: 9px; font-weight: 700;
     }
-    .rank-iron {
-      color: #8A8A8A;
-      background: rgba(138, 138, 138, 0.12);
-      border: 1px solid rgba(138, 138, 138, 0.25);
-    }
-    .rank-bronze {
-      color: #CD7F32;
-      background: rgba(205, 127, 50, 0.12);
-      border: 1px solid rgba(205, 127, 50, 0.25);
-    }
-    .rank-silver {
-      color: #C0C0C0;
-      background: rgba(192, 192, 192, 0.15);
-      border: 1px solid rgba(192, 192, 192, 0.30);
-    }
-    .rank-gold {
-      color: #FFD700;
-      background: rgba(255, 215, 0, 0.12);
-      border: 1px solid rgba(255, 215, 0, 0.25);
-    }
-    .rank-diamond {
-      color: #B9F2FF;
-      background: linear-gradient(135deg, rgba(185, 242, 255, 0.15), rgba(100, 200, 255, 0.08));
-      border: 1px solid rgba(185, 242, 255, 0.35);
-      text-shadow: 0 0 6px rgba(185, 242, 255, 0.6);
-      animation: diamondShimmer 2s ease-in-out infinite;
-    }
-    @keyframes diamondShimmer {
-      0%, 100% { border-color: rgba(185, 242, 255, 0.35); }
-      50% { border-color: rgba(185, 242, 255, 0.7); box-shadow: 0 0 6px rgba(185, 242, 255, 0.25); }
-    }
+    .rank-iron { color: #6b6b6b; }
+    .rank-bronze { color: #9a5b23; }
+    .rank-silver { color: #5f6b7a; }
+    .rank-gold { color: #8f6a00; }
+    .rank-diamond { color: #14708a; }
 
-    /* Responsive sticker adjustments */
-    @media (max-width: 480px) {
-      .sticker-image {
-        width: 100px;
-        height: 100px;
-      }
-
-      .sticker-grid {
-        grid-template-columns: repeat(3, 1fr);
-      }
-
+    @media (min-width: 768px) {
+      .sticker-scrim { display: block; position: fixed; inset: 0; z-index: 1099; background: var(--overlay); }
       .sticker-picker {
-        left: 8px;
-        right: 8px;
-        bottom: 65px;
-        max-height: calc(100% - 75px);
+        position: fixed; z-index: 1100; inset: 0; margin: auto;
+        width: 416px; max-width: calc(100vw - 48px);
+        height: fit-content; max-height: min(440px, calc(100dvh - 48px));
+        border-radius: 22px;
       }
-
-      .sticker-categories {
-        padding: 6px;
-        gap: 2px;
-      }
-
-      .category-btn {
-        padding: 4px 8px;
-        font-size: 14px;
-        min-width: 36px;
-        min-height: 28px;
-      }
-
-      .scroll-to-bottom-btn {
-        bottom: 75px;
-        right: 12px;
-        width: 32px;
-        height: 32px;
-        font-size: 16px;
-      }
+      .sticker-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
     }
 
-    /* Tablet adjustments */
-    @media (min-width: 481px) and (max-width: 768px) {
-      .sticker-picker {
-        bottom: 68px;
-        max-height: calc(100% - 78px);
-      }
-
-      .sticker-categories {
-        padding: 8px 6px;
-      }
-
-      .category-btn {
-        padding: 6px 10px;
-        font-size: 15px;
-      }
-    }
-
-    /* Large screen adjustments */
-    @media (min-width: 769px) {
-      .sticker-picker {
-        max-width: 400px;
-      }
-
-      .sticker-grid {
-        grid-template-columns: repeat(5, 1fr);
-      }
-    }
-
-    /* iOS/iPadOS detection - limit height for devices with home indicator */
+    /* iOS phones - limit height for devices with home indicator */
     @supports (-webkit-touch-callout: none) {
-      .chat-panel {
-        max-height: 70vh;
+      @media (max-width: 767px) {
+        .chat-panel { max-height: 70vh; }
       }
     }
   `]
@@ -1056,21 +405,6 @@ export class ChatPanelComponent implements AfterViewChecked, OnInit {
 
   /** Show scroll-to-bottom button when user scrolls up */
   showScrollButton = signal(false);
-
-  /** Color themes for payment report cards */
-  private readonly cardThemes = [
-    { gradient: 'linear-gradient(135deg, #1a472a 0%, #2d5a3e 100%)', border: 'rgba(76, 175, 80, 0.3)', accent: '#4CAF50' },  // Green
-    { gradient: 'linear-gradient(135deg, #1a365d 0%, #2a4a7f 100%)', border: 'rgba(66, 153, 225, 0.3)', accent: '#4299E1' },  // Blue
-    { gradient: 'linear-gradient(135deg, #44337a 0%, #6b46c1 100%)', border: 'rgba(159, 122, 234, 0.3)', accent: '#9F7AEA' },  // Purple
-    { gradient: 'linear-gradient(135deg, #742a2a 0%, #9b2c2c 100%)', border: 'rgba(245, 101, 101, 0.3)', accent: '#F56565' },  // Red
-    { gradient: 'linear-gradient(135deg, #744210 0%, #975a16 100%)', border: 'rgba(237, 137, 54, 0.3)', accent: '#ED8936' },   // Orange
-    { gradient: 'linear-gradient(135deg, #285e61 0%, #319795 100%)', border: 'rgba(56, 178, 172, 0.3)', accent: '#38B2AC' },   // Teal
-    { gradient: 'linear-gradient(135deg, #702459 0%, #97266d 100%)', border: 'rgba(237, 100, 166, 0.3)', accent: '#ED64A6' },  // Pink
-    { gradient: 'linear-gradient(135deg, #1a202c 0%, #2d3748 100%)', border: 'rgba(160, 174, 192, 0.3)', accent: '#A0AEC0' },  // Gray
-  ];
-
-  /** Map to cache card styles per message ID */
-  private cardStyleCache = new Map<string, string>();
 
   /** Sticker picker state */
   showStickerPicker = signal(false);
@@ -1098,27 +432,6 @@ export class ChatPanelComponent implements AfterViewChecked, OnInit {
 
   get currentUserId(): number | null {
     return this.authService.user()?.id ?? null;
-  }
-
-  /** Get card style based on message ID (consistent color per message) */
-  getCardStyle(messageId: string): string {
-    // Return cached style if exists
-    if (this.cardStyleCache.has(messageId)) {
-      return this.cardStyleCache.get(messageId)!;
-    }
-
-    // Generate consistent index from message ID
-    let hash = 0;
-    for (let i = 0; i < messageId.length; i++) {
-      hash = (hash << 5) - hash + messageId.charCodeAt(i);
-      hash = hash & hash; // Convert to 32bit integer
-    }
-    const index = Math.abs(hash) % this.cardThemes.length;
-    const theme = this.cardThemes[index];
-
-    const style = `background: ${theme.gradient}; border-color: ${theme.border}; --accent-color: ${theme.accent}`;
-    this.cardStyleCache.set(messageId, style);
-    return style;
   }
 
   ngAfterViewChecked(): void {
@@ -1151,7 +464,7 @@ export class ChatPanelComponent implements AfterViewChecked, OnInit {
 
   sendMessage(event: Event): void {
     event.preventDefault();
-    if (!this.newMessage.trim()) return;
+    if (!this.chatService.ready() || !this.newMessage.trim()) return; // keep the typed text
 
     this.chatService.sendMessage(this.newMessage);
     this.newMessage = '';
@@ -1183,13 +496,13 @@ export class ChatPanelComponent implements AfterViewChecked, OnInit {
   getWinTypeLabel(winType: string): string {
     switch (winType) {
       case 'horizontal':
-        return '🎉 Kinh Ngang';
+        return 'Kinh ngang';
       case 'vertical':
-        return '🎉 Kinh Dọc';
+        return 'Kinh dọc';
       case 'diagonal':
-        return '🎉 Kinh Chéo';
+        return 'Kinh chéo';
       default:
-        return '🎉 Kinh';
+        return 'Kinh';
     }
   }
 
@@ -1285,14 +598,5 @@ export class ChatPanelComponent implements AfterViewChecked, OnInit {
     if (winCount >= 26) return 'silver';
     if (winCount >= 11) return 'bronze';
     return 'iron';
-  }
-
-  /** Get rank icon based on win count */
-  getRankIcon(winCount: number): string {
-    if (winCount >= 151) return '\u{1F48E}';  // 💎
-    if (winCount >= 61) return '\u{1F451}';   // 👑
-    if (winCount >= 26) return '\u{26A1}';    // ⚡
-    if (winCount >= 11) return '\u{1F525}';   // 🔥
-    return '\u{2694}\uFE0F';                  // ⚔️
   }
 }

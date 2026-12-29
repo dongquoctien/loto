@@ -9,13 +9,31 @@ import { AuthService } from '../../../core/services/auth.service';
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink],
   template: `
-    <div class="auth-container">
+    <div class="auth-page login">
+      <div class="hero">
+        <div class="lanterns" aria-hidden="true">
+          @for (short of [true, false, false, true]; track $index) {
+            <svg viewBox="0 0 52 110" preserveAspectRatio="xMidYMin meet" [class.short]="short">
+              <g [attr.transform]="short ? 'translate(0 -24)' : null">
+                <path d="M26 0V40" stroke="var(--red-deep)" stroke-width="2" />
+                <ellipse cx="26" cy="64" rx="26" ry="23" fill="var(--red)" />
+                <path d="M26 42V86M16 43C8 55 8 73 16 85M36 43C44 55 44 73 36 85" fill="none" stroke="var(--gold)" stroke-width="2" />
+                <path d="M15 38h22v7H15zM15 83h22v7H15z" fill="var(--gold)" />
+                <path d="M18 90v13M26 90v16M34 90v13" stroke="var(--gold)" stroke-width="2" />
+              </g>
+            </svg>
+          }
+        </div>
+        <h1>Lô Tô Tết</h1>
+        <img class="sticker" src="/stickers/tet/nam-moi.svg" alt="Chúc mừng năm mới" />
+        <p class="tagline">Rủ cả nhà vô chơi</p>
+      </div>
+
       <div class="auth-card">
-        <h1>Lô Tô Online</h1>
-        <h2>Đăng Nhập</h2>
+        <h2>Đăng nhập</h2>
 
         @if (error()) {
-          <div class="error-message">{{ error() }}</div>
+          <div class="error-message" role="alert">{{ error() }}</div>
         }
 
         <form (ngSubmit)="onLogin()">
@@ -27,6 +45,7 @@ import { AuthService } from '../../../core/services/auth.service';
               [(ngModel)]="username"
               name="username"
               required
+              autocomplete="username"
               placeholder="Nhập tên đăng nhập"
             />
           </div>
@@ -39,17 +58,18 @@ import { AuthService } from '../../../core/services/auth.service';
               [(ngModel)]="password"
               name="password"
               required
+              autocomplete="current-password"
               placeholder="Nhập mật khẩu"
             />
           </div>
 
-          <button type="submit" [disabled]="loading()">
-            {{ loading() ? 'Đang xử lý...' : 'Đăng Nhập' }}
+          <button type="submit" class="t-btn submit" [disabled]="loading()">
+            {{ loading() ? 'Đang xử lý...' : 'Vào chơi' }}
           </button>
         </form>
 
         <p class="auth-link">
-          Chưa có tài khoản? <a routerLink="/register">Đăng ký</a>
+          Chưa có tên? <a routerLink="/register" queryParamsHandling="preserve">Đăng ký</a>
         </p>
       </div>
     </div>
@@ -73,7 +93,8 @@ export class LoginComponent {
 
     this.authService.login(this.username, this.password).subscribe({
       next: () => {
-        this.router.navigate(['/lobby']);
+        const returnUrl = this.router.parseUrl(this.router.url).queryParams['returnUrl'];
+        this.router.navigateByUrl(returnUrl || '/lobby');
       },
       error: (err) => {
         this.error.set(err.error?.message || 'Đăng nhập thất bại');

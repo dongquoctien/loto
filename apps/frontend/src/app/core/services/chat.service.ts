@@ -10,6 +10,9 @@ export class ChatService implements OnDestroy {
   private typingTimeout: ReturnType<typeof setTimeout> | null = null;
   private isCurrentlyTyping = false;
 
+  /** False while the room connection is being restored; sending is blocked meanwhile. */
+  readonly ready = signal(true);
+
   /** All messages for the current room */
   private messagesSignal = signal<ChatMessage[]>([]);
   readonly messages = this.messagesSignal.asReadonly();
@@ -129,6 +132,7 @@ export class ChatService implements OnDestroy {
       this.sendTypingStatus(false);
     }
     this.currentRoomCode = null;
+    this.ready.set(true);
     this.messagesSignal.set([]);
     this.unreadCountSignal.set(0);
     this.typingUsersSignal.set([]);
@@ -137,7 +141,7 @@ export class ChatService implements OnDestroy {
 
   /** Send a message to the current room */
   sendMessage(content: string): void {
-    if (!this.currentRoomCode || !content.trim()) return;
+    if (!this.ready() || !this.currentRoomCode || !content.trim()) return;
 
     // Stop typing indicator when sending message
     this.sendTypingStatus(false);
@@ -151,7 +155,7 @@ export class ChatService implements OnDestroy {
 
   /** Send a sticker to the current room */
   sendSticker(stickerId: string): void {
-    if (!this.currentRoomCode || !stickerId) return;
+    if (!this.ready() || !this.currentRoomCode || !stickerId) return;
 
     // Stop typing indicator when sending sticker
     this.sendTypingStatus(false);
@@ -189,7 +193,7 @@ export class ChatService implements OnDestroy {
   }
 
   private sendTypingStatus(isTyping: boolean): void {
-    if (!this.currentRoomCode) return;
+    if (!this.ready() || !this.currentRoomCode) return;
     this.isCurrentlyTyping = isTyping;
 
     this.socketService.emit(ClientEvents.CHAT_TYPING, {

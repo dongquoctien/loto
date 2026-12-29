@@ -4,6 +4,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { iconoirGroup, iconoirChatBubble } from '@ng-icons/iconoir';
 import { ChatPanelComponent } from '../chat-panel/chat-panel.component';
 import { ChatService } from '@app/core/services/chat.service';
+import { avatarColor, initials } from './avatar.util';
 
 interface Player {
   userId: number;
@@ -27,15 +28,17 @@ type TabType = 'players' | 'chat';
       <!-- Tab Headers -->
       <div class="tab-headers">
         <button
+          type="button"
           class="tab-btn"
           [class.active]="activeTab() === 'players'"
           (click)="switchTab('players')"
         >
           <ng-icon name="iconoirGroup" class="tab-icon"></ng-icon>
-          <span class="tab-label"></span>
+          <span class="tab-label">Người chơi</span>
           <span class="tab-count">({{ players.length }})</span>
         </button>
         <button
+          type="button"
           class="tab-btn"
           [class.active]="activeTab() === 'chat'"
           (click)="switchTab('chat')"
@@ -52,83 +55,13 @@ type TabType = 'players' | 'chat';
       <div class="tab-content">
         @if (activeTab() === 'players') {
           <div class="players-content">
+            <h3 class="list-title">Trong phòng · {{ players.length }} người</h3>
             <!-- Current user (me) at top -->
             @if (mePlayer) {
-              <div class="player-item is-me clickable" [class.offline]="!mePlayer.isOnline" (click)="openProfile(mePlayer.userId)">
-                <div class="player-avatar me-avatar">
-                  @if (mePlayer.avatarUrl) {
-                    <img [src]="mePlayer.avatarUrl" [alt]="mePlayer.displayName" />
-                  } @else {
-                    <span>{{ mePlayer.displayName?.charAt(0) || '?' }}</span>
-                  }
-                  <span class="status-dot" [class.online]="mePlayer.isOnline"></span>
-                </div>
-                <div class="player-info">
-                  <span class="player-name">{{ mePlayer.displayName }} (Bạn) @if (mePlayer.winCount > 0) { <span class="win-count-badge" [ngClass]="'rank-' + getRank(mePlayer.winCount)">{{ getRankIcon(mePlayer.winCount) }} {{ mePlayer.winCount }}</span> }</span>
-                  <div class="player-badges">
-                    @if (mePlayer.userId === ownerId) {
-                      <span class="owner-badge">Chủ phòng</span>
-                    }
-                    @if (mePlayer.sheetCount && mePlayer.sheetCount > 0) {
-                      <span class="sheet-count-badge">🎫 {{ mePlayer.sheetCount }} tờ</span>
-                    } @else if (roomStatus === 'waiting') {
-                      <span class="no-sheet-badge">Chưa mua vé</span>
-                    }
-                    @if (mePlayer.isReady && roomStatus === 'waiting' && mePlayer.userId !== ownerId) {
-                      <span class="ready-badge">SẴN SÀNG</span>
-                    }
-                    @if (penalizedPlayers.has(mePlayer.userId)) {
-                      <span class="penalty-badge">Phạt</span>
-                    }
-                    @if (kinhClaimantIds.includes(mePlayer.userId)) {
-                      <span class="kinh-claim-badge">KINH - Đang soát vé</span>
-                    } @else if (nearWinPlayers.has(mePlayer.userId)) {
-                      <span class="near-win-badge">Đang đợi x{{ nearWinPlayers.get(mePlayer.userId) }}</span>
-                    }
-                  </div>
-                </div>
-              </div>
-              <div class="player-separator"></div>
+              <ng-container *ngTemplateOutlet="row; context: { $implicit: mePlayer, me: true }"></ng-container>
             }
-
-            <!-- Other players -->
             @for (player of otherPlayers; track player.userId) {
-              <div class="player-item clickable" [class.offline]="!player.isOnline" (click)="openProfile(player.userId)">
-                <div class="player-avatar">
-                  @if (player.avatarUrl) {
-                    <img [src]="player.avatarUrl" [alt]="player.displayName" />
-                  } @else {
-                    <span>{{ player.displayName?.charAt(0) || '?' }}</span>
-                  }
-                  <span class="status-dot" [class.online]="player.isOnline"></span>
-                </div>
-                <div class="player-info">
-                  <span class="player-name">{{ player.displayName }}
-                    @if (player.winCount > 0) { <span class="win-count-badge" [ngClass]="'rank-' + getRank(player.winCount)">{{ getRankIcon(player.winCount) }} {{ player.winCount }}</span> }
-                  </span>
-                  <div class="player-badges">
-                    @if (player.userId === ownerId) {
-                      <span class="owner-badge">Chủ phòng</span>
-                    }
-                    @if (player.sheetCount && player.sheetCount > 0) {
-                      <span class="sheet-count-badge">🎫 {{ player.sheetCount }} tờ</span>
-                    } @else if (roomStatus === 'waiting') {
-                      <span class="no-sheet-badge">Chưa mua vé</span>
-                    }
-                    @if (player.isReady && roomStatus === 'waiting' && player.userId !== ownerId) {
-                      <span class="ready-badge">SẴN SÀNG</span>
-                    }
-                    @if (penalizedPlayers.has(player.userId)) {
-                      <span class="penalty-badge">Phạt</span>
-                    }
-                    @if (kinhClaimantIds.includes(player.userId)) {
-                      <span class="kinh-claim-badge">KINH - Đang soát vé</span>
-                    } @else if (nearWinPlayers.has(player.userId)) {
-                      <span class="near-win-badge">Đang đợi x{{ nearWinPlayers.get(player.userId) }}</span>
-                    }
-                  </div>
-                </div>
-              </div>
+              <ng-container *ngTemplateOutlet="row; context: { $implicit: player, me: false }"></ng-container>
             }
           </div>
         } @else {
@@ -137,6 +70,50 @@ type TabType = 'players' | 'chat';
       </div>
     </aside>
 
+    <ng-template #row let-player let-me="me">
+      <button type="button" class="player-item" [class.is-me]="me" [class.offline]="!player.isOnline" (click)="openProfile(player.userId)">
+        <span class="player-avatar" [style.background-color]="avatarColor(player.userId)">
+          @if (player.avatarUrl) {
+            <img [src]="player.avatarUrl" alt="" />
+          } @else {
+            <span class="initials">{{ initials(player.displayName) }}</span>
+          }
+          <span class="status-dot" [class.online]="player.isOnline" [title]="player.isOnline ? 'Đang online' : 'Mất kết nối'"></span>
+        </span>
+        <span class="player-info">
+          <span class="player-line">
+            <span class="player-name">{{ player.displayName }}{{ me ? ' (Bạn)' : '' }}</span>
+            @if (player.winCount > 0) {
+              <span class="win-count-badge" [ngClass]="'rank-' + getRank(player.winCount)" title="Số ván thắng">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v2h4v3a4 4 0 0 1-4.3 4A5 5 0 0 1 13 14.9V18h3v3H8v-3h3v-3.1A5 5 0 0 1 7.3 12 4 4 0 0 1 3 8V5h4V3Zm-2 4v1a2 2 0 0 0 2 2V7H5Zm12 0v3a2 2 0 0 0 2-2V7h-2Z"/></svg>
+                {{ player.winCount }}
+              </span>
+            }
+          </span>
+          <span class="player-badges">
+            @if (player.userId === ownerId) {
+              <span class="owner-badge">Chủ phòng</span>
+            }
+            @if (player.sheetCount && player.sheetCount > 0) {
+              <span>{{ player.sheetCount }} tờ</span>
+            } @else if (roomStatus === 'waiting') {
+              <span>Đang chọn tờ</span>
+            }
+            @if (penalizedPlayers.has(player.userId)) {
+              <span class="penalty-badge">Phạt</span>
+            }
+            @if (kinhClaimantIds.includes(player.userId)) {
+              <span class="kinh-claim-badge">KINH - Đang soát vé</span>
+            } @else if (nearWinPlayers.has(player.userId)) {
+              <span class="near-win-badge">Đang đợi x{{ nearWinPlayers.get(player.userId) }}</span>
+            }
+          </span>
+        </span>
+        @if (roomStatus === 'waiting' && player.userId !== ownerId) {
+          <span class="ready-state" [class.ready]="player.isReady">{{ player.isReady ? 'Sẵn sàng' : 'Chưa' }}</span>
+        }
+      </button>
+    </ng-template>
   `,
   styles: [`
     :host {
@@ -145,302 +122,123 @@ type TabType = 'players' | 'chat';
       flex: 1;
       min-height: 0;
     }
-
     .player-sidebar {
-      background: #242526;
       display: flex;
       flex-direction: column;
       flex: 1;
       min-height: 0;
       overflow: hidden;
+      background: var(--paper);
+      color: var(--ink);
     }
 
     /* Tab Headers */
-    .tab-headers {
-      display: flex;
-      border-bottom: 1px solid #3A3B3C;
-      // padding: 8px 8px 0;
-      gap: 4px;
-    }
-
+    .tab-headers { display: flex; gap: 4px; background: var(--card); border-bottom: 1px solid var(--line); }
     .tab-btn {
-      flex: 1;
+      position: relative;
       display: flex;
+      flex: 1;
       align-items: center;
       justify-content: center;
       gap: 6px;
-      padding: 10px 12px;
-      background: transparent;
-      border: none;
-      border-radius: 8px 8px 0 0;
-      color: #B0B3B8;
-      font-size: 12px;
-      cursor: pointer;
-      transition: all 0.2s;
-      position: relative;
+      min-height: 44px;
+      padding: 8px;
+      border-radius: 0;
+      color: var(--muted);
+      font-size: 13px;
     }
-
-    .tab-btn:hover {
-      background: rgba(255, 255, 255, 0.05);
-      color: #E4E6EB;
-    }
-
-    .tab-btn.active {
-      background: #3A3B3C;
-      color: #E4E6EB;
-    }
-
-    .tab-btn.active::after {
-      content: '';
-      position: absolute;
-      bottom: -1px;
-      left: 0;
-      right: 0;
-      height: 2px;
-      background: #1877F2;
-    }
-
-    .tab-icon {
-      font-size: 16px;
-      display: flex;
-    }
-
-    .tab-label {
-      font-weight: 500;
-    }
-
-    .tab-count {
-      font-size: 11px;
-      opacity: 0.7;
-    }
-
+    .tab-btn.active { color: var(--red); box-shadow: inset 0 -3px 0 var(--red); }
+    .tab-icon { display: flex; font-size: 18px; }
+    .tab-count { font-size: 12px; }
     .unread-badge {
-      background: #FA383E;
-      color: #fff;
-      font-size: 10px;
-      font-weight: 700;
-      padding: 2px 6px;
-      border-radius: 10px;
       min-width: 18px;
+      padding: 1px 6px;
+      border-radius: 10px;
+      background: var(--red);
+      color: var(--card);
+      font-size: 11px;
+      font-weight: 700;
       text-align: center;
-      animation: pulse 1s ease-in-out infinite;
-    }
-
-    @keyframes pulse {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.1); }
     }
 
     /* Tab Content */
-    .tab-content {
-      flex: 1;
-      min-height: 0; /* Allow flex shrinking */
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-    }
+    .tab-content { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
+    .players-content { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; padding: 12px; }
+    .list-title { font-size: 14px; font-weight: 700; }
 
-    .players-content {
-      padding: 16px;
-      flex: 1;
-      overflow-y: auto;
-    }
-
-    /* Player List Styles */
+    /* Player rows */
     .player-item {
       display: flex;
+      flex-shrink: 0;
       align-items: center;
       gap: 10px;
-      padding: 8px 6px;
-      border-radius: 8px;
-      transition: background 0.15s;
+      width: 100%;
+      min-height: 56px;
+      padding: 8px 10px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-card);
+      color: var(--ink);
+      text-align: left;
     }
-    .player-item:hover { background: #3A3B3C; }
-    .player-item.clickable { cursor: pointer; }
-    .player-item.clickable:active { background: #4E4F50; transform: scale(0.98); }
-    .player-item.offline { opacity: 0.45; }
+    .player-item.is-me { border-color: var(--gold); background: var(--gold-soft); }
+    .player-item.offline { opacity: 0.55; }
     .player-avatar {
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
-      background: #3A3B3C;
+      position: relative;
       display: flex;
+      flex-shrink: 0;
       align-items: center;
       justify-content: center;
-      position: relative;
-      flex-shrink: 0;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
     }
     .player-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
-    .player-avatar span:not(.status-dot) { color: #B0B3B8; font-size: 14px; font-weight: 600; }
+    .initials { color: var(--card); font-size: 13px; font-weight: 700; }
     .status-dot {
       position: absolute;
-      bottom: 0;
-      right: 0;
-      width: 10px;
-      height: 10px;
+      right: -1px;
+      bottom: -1px;
+      width: 11px;
+      height: 11px;
+      border: 2px solid var(--card);
       border-radius: 50%;
-      background: #65676B;
-      border: 2px solid #242526;
+      background: var(--muted);
     }
-    .status-dot.online { background: #31A24C; }
-    .me-avatar { box-shadow: 0 0 0 2px #1877F2; }
-    .player-info {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      min-width: 0;
-    }
-    .player-name {
-      font-size: 13px;
-      color: #E4E6EB;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      line-height: 17px;
-    }
-    .owner-badge {
-      font-size: 10px;
-      color: #1877F2;
-      font-weight: 600;
-    }
-    .penalty-badge {
-      font-size: 10px;
-      color: #FA383E;
-      font-weight: 600;
-    }
-    .near-win-badge {
-      font-size: 10px;
-      color: #FFD700;
-      font-weight: 600;
-      animation: blink 1s ease-in-out infinite;
-    }
-    .kinh-claim-badge {
-      font-size: 10px;
-      color: #FF6B35;
-      font-weight: 600;
-      animation: blink 1s ease-in-out infinite;
-    }
-    .ready-badge {
-      font-size: 9px;
-      font-weight: 800;
-      letter-spacing: 1px;
-      color: #FFD700;
-      background: linear-gradient(135deg, rgba(255, 215, 0, 0.2), rgba(255, 165, 0, 0.1));
-      border: 1px solid rgba(255, 215, 0, 0.5);
-      padding: 2px 6px;
-      border-radius: 4px;
-      text-shadow: 0 0 8px rgba(255, 215, 0, 0.8), 0 0 16px rgba(255, 165, 0, 0.4);
-      box-shadow: 0 0 6px rgba(255, 215, 0, 0.3), inset 0 0 4px rgba(255, 215, 0, 0.1);
-      animation: readyPulse 1.5s ease-in-out infinite;
-    }
-    .sheet-count-badge {
-      font-size: 10px;
-      color: #4CAF50;
-      font-weight: 600;
-      background: rgba(76, 175, 80, 0.12);
-      padding: 2px 6px;
-      border-radius: 4px;
-      border: 1px solid rgba(76, 175, 80, 0.3);
-    }
-    .no-sheet-badge {
-      font-size: 10px;
-      color: #FF9800;
-      font-weight: 500;
-      opacity: 0.8;
-    }
-    @keyframes readyPulse {
-      0%, 100% {
-        text-shadow: 0 0 8px rgba(255, 215, 0, 0.8), 0 0 16px rgba(255, 165, 0, 0.4);
-        box-shadow: 0 0 6px rgba(255, 215, 0, 0.3), inset 0 0 4px rgba(255, 215, 0, 0.1);
-        border-color: rgba(255, 215, 0, 0.5);
-      }
-      50% {
-        text-shadow: 0 0 12px rgba(255, 215, 0, 1), 0 0 24px rgba(255, 165, 0, 0.6);
-        box-shadow: 0 0 12px rgba(255, 215, 0, 0.5), inset 0 0 6px rgba(255, 215, 0, 0.2);
-        border-color: rgba(255, 215, 0, 0.8);
-      }
-    }
-    .player-badges {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-      align-items: center;
-    }
+    .status-dot.online { background: #2e9e4f; }
+    .player-info { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+    .player-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .player-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700; }
+    .player-badges { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 12px; font-weight: 400; color: var(--muted); }
+    .owner-badge { font-weight: 600; }
+    .penalty-badge { color: var(--red); font-weight: 700; }
+    .near-win-badge { color: #8a5a00; font-weight: 700; }
+    .kinh-claim-badge { color: var(--red); font-weight: 700; animation: blink 1s ease-in-out infinite; }
+    .ready-state { flex-shrink: 0; font-size: 13px; color: var(--muted); }
+    .ready-state.ready { color: var(--green); font-weight: 700; }
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
     .win-count-badge {
-      font-size: 10px;
-      font-weight: 700;
-      padding: 1px 6px;
-      border-radius: 8px;
       display: inline-flex;
+      flex-shrink: 0;
       align-items: center;
-      gap: 1px;
-      vertical-align: middle;
+      gap: 3px;
+      padding: 0 6px;
+      border: 1px solid currentColor;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 700;
     }
-    .rank-iron {
-      color: #8A8A8A;
-      background: rgba(138, 138, 138, 0.12);
-      border: 1px solid rgba(138, 138, 138, 0.25);
-    }
-    .rank-bronze {
-      color: #CD7F32;
-      background: rgba(205, 127, 50, 0.12);
-      border: 1px solid rgba(205, 127, 50, 0.25);
-    }
-    .rank-silver {
-      color: #C0C0C0;
-      background: rgba(192, 192, 192, 0.15);
-      border: 1px solid rgba(192, 192, 192, 0.30);
-    }
-    .rank-gold {
-      color: #FFD700;
-      background: rgba(255, 215, 0, 0.12);
-      border: 1px solid rgba(255, 215, 0, 0.25);
-    }
-    .rank-diamond {
-      color: #B9F2FF;
-      background: linear-gradient(135deg, rgba(185, 242, 255, 0.15), rgba(100, 200, 255, 0.08));
-      border: 1px solid rgba(185, 242, 255, 0.35);
-      text-shadow: 0 0 6px rgba(185, 242, 255, 0.6);
-      animation: diamondShimmer 2s ease-in-out infinite;
-    }
-    @keyframes diamondShimmer {
-      0%, 100% { border-color: rgba(185, 242, 255, 0.35); }
-      50% { border-color: rgba(185, 242, 255, 0.7); box-shadow: 0 0 6px rgba(185, 242, 255, 0.25); }
-    }
-    .player-separator {
-      border-bottom: 1px solid #3A3B3C;
-      margin: 6px 0;
-    }
-    @keyframes blink {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.2; }
-    }
+    .win-count-badge svg { width: 11px; height: 11px; fill: currentColor; }
+    .rank-iron { color: #6b6b6b; }
+    .rank-bronze { color: #8c5320; }
+    .rank-silver { color: #5f6b73; }
+    .rank-gold { color: #8a6d00; }
+    .rank-diamond { color: #1f6f8b; }
 
-    /* Scrollbar styling */
-    .players-content::-webkit-scrollbar {
-      width: 6px;
-    }
-    .players-content::-webkit-scrollbar-track {
-      background: transparent;
-    }
-    .players-content::-webkit-scrollbar-thumb {
-      background: #3A3B3C;
-      border-radius: 3px;
-    }
-    .players-content::-webkit-scrollbar-thumb:hover {
-      background: #4E4F50;
-    }
-
-    @media (max-width: 768px) {
-      .player-sidebar {
-        width: 100%;
-      }
-      .tab-label {
-        display: none;
-      }
-      .tab-btn {
-        padding: 10px 8px;
-      }
+    /* Room for the sidebar expand button placed over the top right corner */
+    @media (min-width: 768px) {
+      .tab-headers { padding-right: 36px; }
     }
   `],
 })
@@ -456,6 +254,8 @@ export class PlayerListComponent implements OnInit, OnDestroy, OnChanges {
   @Output() playerClick = new EventEmitter<number>();
 
   chatService = inject(ChatService);
+  readonly avatarColor = avatarColor;
+  readonly initials = initials;
 
   activeTab = signal<TabType>('players');
 
@@ -498,14 +298,6 @@ export class PlayerListComponent implements OnInit, OnDestroy, OnChanges {
     if (winCount >= 26) return 'silver';
     if (winCount >= 11) return 'bronze';
     return 'iron';
-  }
-
-  getRankIcon(winCount: number): string {
-    if (winCount >= 151) return '\u{1F48E}';  // 💎
-    if (winCount >= 61) return '\u{1F451}';   // 👑
-    if (winCount >= 26) return '\u{26A1}';    // ⚡
-    if (winCount >= 11) return '\u{1F525}';   // 🔥
-    return '\u{2694}\uFE0F';                  // ⚔️
   }
 
   openProfile(userId: number): void {

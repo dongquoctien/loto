@@ -34,6 +34,10 @@ export class GameSessionEntity {
   })
   status: 'preparing' | 'active' | 'paused' | 'paused_for_kinh' | 'finished';
 
+  /** Price per sheet when the round started; null on older rows (use the room price) */
+  @Column({ name: 'price_per_sheet', type: 'int', nullable: true })
+  pricePerSheet: number | null;
+
   @ManyToOne(() => RoomEntity, (room) => room.gameSessions, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'room_id' })
   room: RoomEntity;

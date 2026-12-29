@@ -32,9 +32,9 @@ export class ReportService {
     userId: number,
     roomId: number,
   ): Promise<PersonalReport> {
-    // Get room for price per sheet
+    // Room price is the fallback for rounds that did not store their own
     const room = await this.roomService.findById(roomId);
-    const pricePerSheet = room?.pricePerSheet || 10000;
+    const roomPrice = room?.pricePerSheet || 10000;
 
     // Get all finished sessions in this room
     const sessions = await this.sessionRepo.find({
@@ -52,6 +52,7 @@ export class ReportService {
       const result = session.gameResults[0];
       if (!result) continue;
 
+      const pricePerSheet = session.pricePerSheet ?? roomPrice;
       const mySheets = session.purchasedSheets.filter(
         (s) => s.userId === userId,
       );
@@ -60,24 +61,29 @@ export class ReportService {
       if (winnerId === userId) {
         // I won - others owe me
         wins++;
+        // Several sheets in one round are still one game
+        const sheetCounts = new Map<number, number>();
         for (const sheet of session.purchasedSheets) {
           if (sheet.userId !== userId) {
-            const loserId = sheet.userId;
-            const existing = owedToMeMap.get(loserId);
-            if (existing) {
-              existing.amount += pricePerSheet;
-              existing.gameCount += 1;
-            } else {
-              owedToMeMap.set(loserId, {
-                userId: loserId,
-                displayName: '', // Will be filled later
-                avatarUrl: null,
-                amount: pricePerSheet,
-                gameCount: 1,
-              });
-            }
-            totalProfit += pricePerSheet;
+            sheetCounts.set(sheet.userId, (sheetCounts.get(sheet.userId) ?? 0) + 1);
           }
+        }
+        for (const [loserId, count] of sheetCounts) {
+          const amount = count * pricePerSheet;
+          const existing = owedToMeMap.get(loserId);
+          if (existing) {
+            existing.amount += amount;
+            existing.gameCount += 1;
+          } else {
+            owedToMeMap.set(loserId, {
+              userId: loserId,
+              displayName: '', // Will be filled later
+              avatarUrl: null,
+              amount,
+              gameCount: 1,
+            });
+          }
+          totalProfit += amount;
         }
       } else if (mySheets.length > 0) {
         // I lost - I owe the winner
@@ -168,6 +174,7 @@ export class ReportService {
       if (!result) continue;
 
       const winnerId = result.winnerId;
+      const sessionPrice = session.pricePerSheet ?? pricePerSheet;
 
       // Track all participants in this session
       const participants = new Set<number>();
@@ -194,14 +201,14 @@ export class ReportService {
           const winnings = session.purchasedSheets.filter(
             (s) => s.userId !== winnerId,
           ).length;
-          stats.totalProfit += winnings * pricePerSheet;
+          stats.totalProfit += winnings * sessionPrice;
         } else {
           // Loser pays per sheet owned
           stats.losses++;
           const sheetsOwned = session.purchasedSheets.filter(
             (s) => s.userId === participantId,
           ).length;
-          stats.totalProfit -= sheetsOwned * pricePerSheet;
+          stats.totalProfit -= sheetsOwned * sessionPrice;
         }
       }
     }

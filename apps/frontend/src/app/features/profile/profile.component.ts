@@ -11,67 +11,77 @@ import { ImageCropperComponent } from './image-cropper.component';
   standalone: true,
   imports: [CommonModule, FormsModule, ImageCropperComponent],
   template: `
-    <div class="overlay" (click)="isNewUser ? null : closed.emit()">
-      <div class="profile-card" (click)="$event.stopPropagation()">
-        <div class="modal-header">
-          <h2>{{ isNewUser ? 'Chào Mừng Bạn!' : 'Hồ Sơ Cá Nhân' }}</h2>
-         
-        </div>
+    <div class="profile-page" role="dialog" aria-modal="true" aria-labelledby="profile-title">
+      <header class="t-header page-header">
+        @if (!isNewUser) {
+          <button type="button" class="back-btn" aria-label="Quay lại" (click)="closed.emit()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+          </button>
+        }
+        <h2 id="profile-title" class="t-title">{{ isNewUser ? 'Chào mừng bạn!' : 'Hồ sơ' }}</h2>
+      </header>
 
-        @if (isNewUser) {
-          <div class="welcome-message">
-            Hãy cập nhật hồ sơ của bạn để mọi người nhận ra bạn trong phòng chơi.
-            Đừng quên tải lên mã QR chuyển khoản để nhận thưởng nhé!
+      <form class="body" (ngSubmit)="onSave()">
+        @if (isNewUser || success() || uploadError()) {
+          <div class="messages">
+            @if (isNewUser) {
+              <div class="welcome-message">
+                Hãy cập nhật hồ sơ của bạn để mọi người nhận ra bạn trong phòng chơi.
+                Đừng quên tải lên mã QR chuyển khoản để nhận thưởng nhé!
+              </div>
+            }
+            @if (success()) {
+              <div class="success-message" role="status">Cập nhật thành công!</div>
+            }
+            @if (uploadError()) {
+              <div class="error-message" role="alert">{{ uploadError() }}</div>
+            }
           </div>
         }
 
-        @if (success()) {
-          <div class="success-message">Cập nhật thành công!</div>
-        }
-        @if (uploadError()) {
-          <div class="error-message">{{ uploadError() }}</div>
-        }
-
-        <div class="avatar-section">
-          @if (user()?.avatarUrl) {
-            <img [src]="user()?.avatarUrl" alt="Avatar" class="avatar" />
-          } @else {
-            <div class="avatar-placeholder">{{ user()?.displayName?.charAt(0) || '?' }}</div>
-          }
-          <label class="upload-btn">
-            Đổi ảnh đại diện
-            <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" (change)="onAvatarUpload($event)" hidden />
-          </label>
-        </div>
-
-        <form (ngSubmit)="onSave()">
-          <div class="form-group">
-            <label>Tên hiển thị</label>
-            <input [(ngModel)]="displayName" name="displayName" />
-          </div>
-
-          <div class="qr-section">
-            <label>Mã QR Chuyển Khoản</label>
-            @if (user()?.qrCodeUrl) {
-              <img [src]="user()?.qrCodeUrl" alt="QR Code" class="qr-image" />
+        <div class="panel main">
+          <div class="avatar-section">
+            @if (user()?.avatarUrl) {
+              <img [src]="user()?.avatarUrl" alt="Ảnh đại diện" class="avatar" />
+            } @else {
+              <div class="avatar avatar-placeholder">{{ user()?.displayName?.charAt(0)?.toUpperCase() || '?' }}</div>
             }
             <label class="upload-btn">
-              {{ user()?.qrCodeUrl ? 'Đổi mã QR' : 'Tải lên mã QR' }}
-              <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" (change)="onQrUpload($event)" hidden />
+              Đổi ảnh
+              <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" (change)="onAvatarUpload($event)" hidden />
             </label>
           </div>
 
-          <button type="submit" [disabled]="saving()">
-            {{ saving() ? 'Đang lưu...' : (isNewUser ? 'Hoàn Tất Hồ Sơ' : 'Lưu Thay Đổi') }}
-          </button>
-        </form>
-
-        @if (isNewUser) {
-          <div class="skip-section">
-            <button class="skip-btn" (click)="closed.emit()">Bỏ qua, để sau</button>
+          <div class="form-group">
+            <label for="profileName">Tên hiển thị</label>
+            <input id="profileName" type="text" [(ngModel)]="displayName" name="displayName" />
           </div>
-        }
-      </div>
+        </div>
+
+        <div class="t-card qr-section">
+          <span class="qr-title">Mã QR nhận tiền</span>
+          @if (user()?.qrCodeUrl) {
+            <img [src]="user()?.qrCodeUrl" alt="Mã QR chuyển khoản" class="qr-image" />
+          }
+          <label class="t-btn gold qr-btn">
+            {{ user()?.qrCodeUrl ? 'Tải ảnh QR khác' : 'Tải lên mã QR' }}
+            <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" (change)="onQrUpload($event)" hidden />
+          </label>
+        </div>
+
+        <div class="panel actions">
+          <button type="submit" class="t-btn" [disabled]="saving()">
+            {{ saving() ? 'Đang lưu...' : (isNewUser ? 'Hoàn Tất Hồ Sơ' : 'Lưu') }}
+          </button>
+          @if (isNewUser) {
+            <button type="button" class="text-btn skip" (click)="closed.emit()">Bỏ qua, để sau</button>
+          } @else {
+            <button type="button" class="text-btn" (click)="logout()">Đăng xuất</button>
+          }
+        </div>
+      </form>
     </div>
 
     @if (cropperFile()) {
@@ -86,175 +96,104 @@ import { ImageCropperComponent } from './image-cropper.component';
     }
   `,
   styles: [`
-    .overlay {
+    .profile-page {
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.5);
-      display: flex;
-      align-items: center;
-      justify-content: center;
       z-index: 1000;
-      animation: fadeIn 0.2s;
-    }
-    @keyframes fadeIn {
-      from { opacity: 0; }
-      to { opacity: 1; }
-    }
-    .profile-card {
-      background: white;
-      border-radius: 8px;
-      padding: 0;
-      width: 90%;
-      max-width: 480px;
-      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
       overflow-y: auto;
-      box-shadow: 0 12px 28px rgba(0,0,0,0.25), 0 2px 4px rgba(0,0,0,0.1);
-      animation: slideUp 0.3s ease-out;
+      background: var(--paper);
+      color: var(--ink);
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
     }
-    @keyframes slideUp {
-      from { transform: translateY(30px); opacity: 0; }
-      to { transform: translateY(0); opacity: 1; }
+    .page-header { min-height: 64px; flex-shrink: 0; }
+    .page-header h2 { font-size: 20px; }
+    .back-btn {
+      display: flex; align-items: center; justify-content: center;
+      width: 44px; height: 44px; margin-left: -10px; color: var(--card);
     }
-    .modal-header {
+    .back-btn svg { width: 24px; height: 24px; }
+
+    .body {
+      flex: 1 0 auto;
       display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 16px 24px;
-      border-bottom: 1px solid #DDDFE2;
+      flex-direction: column;
+      gap: 10px;
+      width: 100%;
+      max-width: 480px;
+      margin: 0 auto;
+      padding: 12px 13px calc(16px + env(safe-area-inset-bottom));
     }
-    .modal-header h2 {
-      margin: 0;
-      font-size: 20px;
-      color: #1C1E21;
+    .messages { display: flex; flex-direction: column; gap: 8px; }
+    .welcome-message, .success-message, .error-message {
+      padding: 12px; border-radius: var(--radius-input); font-size: 14px; line-height: 1.5;
+      background: var(--gold-soft);
     }
-    .close-btn {
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      border: none;
-      background: #E4E6EB;
-      color: #606770;
-      font-size: 22px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: background 0.2s;
-      line-height: 1;
-    }
-    .close-btn:hover { background: #D8DADF; }
-    .avatar-section {
-      text-align: center;
-      padding: 24px 24px 0;
-    }
-    .avatar {
-      width: 100px;
-      height: 100px;
-      border-radius: 50%;
-      object-fit: cover;
-      display: block;
-      margin: 0 auto 12px;
-    }
+    .success-message { border: 1px solid var(--green); color: var(--green); }
+    .error-message { border: 1px solid var(--red); color: var(--red); }
+
+    .main { display: flex; flex-direction: column; gap: 8px; }
+    .avatar-section { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .avatar { width: 92px; height: 92px; flex-shrink: 0; border-radius: 50%; object-fit: cover; }
     .avatar-placeholder {
-      width: 100px; height: 100px; border-radius: 50%;
-      background: #1877F2; color: white;
-      display: inline-flex; align-items: center; justify-content: center;
-      font-size: 40px; font-weight: bold;
-      margin-bottom: 12px;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--red); color: var(--card); font-size: 34px; font-weight: 700;
     }
     .upload-btn {
-      display: inline-block;
-      color: #1877F2;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      padding: 6px 12px;
-      border-radius: 6px;
-      transition: background 0.2s;
+      display: inline-flex; align-items: center; justify-content: center;
+      min-height: 44px; padding: 0 22px;
+      border: 1px solid var(--line); border-radius: 22px;
+      font-size: 14px; font-weight: 700; cursor: pointer;
     }
-    .upload-btn:hover { background: #F0F2F5; }
-    form { padding: 16px 24px 24px; }
-    .form-group { margin-bottom: 16px; }
-    .form-group label { display: block; margin-bottom: 6px; color: #606770; font-size: 14px; }
+    .form-group label { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
     .form-group input {
-      width: 100%; padding: 10px; border: 1px solid #DDDFE2;
-      border-radius: 6px; box-sizing: border-box; font-size: 16px;
+      width: 100%; min-height: 46px; padding: 10px 12px;
+      border: 1px solid var(--line); border-radius: var(--radius-input);
+      background: var(--card); color: var(--ink); font-size: 16px;
     }
-    .form-group input:focus { outline: none; border-color: #1877F2; box-shadow: 0 0 0 2px rgba(24,119,242,0.2); }
-    .qr-section { margin-bottom: 16px; }
-    .qr-section > label:first-child { display: block; margin-bottom: 6px; color: #606770; font-size: 14px; cursor: default; }
-    .qr-image { max-width: 180px; display: block; margin: 8px 0; border-radius: 8px; }
-    button[type="submit"] {
-      width: 100%; padding: 10px; background: #1877F2; color: white;
-      border: none; border-radius: 6px; cursor: pointer; font-size: 16px;
-      font-weight: 600; transition: background 0.2s;
-    }
-    button[type="submit"]:hover:not(:disabled) { background: #166FE5; }
-    button[type="submit"]:disabled { opacity: 0.6; }
-    .success-message {
-      background: #E7F3EF; color: #00A400; padding: 12px; margin: 16px 24px 0;
-      border-radius: 6px; font-size: 14px;
-    }
-    .error-message {
-      background: #FEE7E7; color: #E5343A; padding: 12px; margin: 16px 24px 0;
-      border-radius: 6px; font-size: 14px;
-    }
-    .welcome-message {
-      background: #E7F0FF; color: #1877F2; padding: 12px 24px;
-      font-size: 14px; line-height: 1.5; border-bottom: 1px solid #DDDFE2;
-    }
-    .skip-section {
-      padding: 0 24px 16px; text-align: center;
-    }
-    .skip-btn {
-      background: none; border: none; color: #65676B; font-size: 14px;
-      cursor: pointer; padding: 8px 16px; border-radius: 6px; transition: background 0.2s;
-    }
-    .skip-btn:hover { background: #F0F2F5; color: #1C1E21; }
+    .qr-section { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px; }
+    .qr-title { font-size: 14px; font-weight: 700; }
+    .qr-image { width: 160px; max-width: 100%; border-radius: 8px; }
+    .qr-btn { min-height: 44px; font-family: var(--font-body); font-weight: 700; font-size: 14px; cursor: pointer; }
 
-    @media (max-width: 768px) {
-      .overlay { align-items: flex-end; }
-      .profile-card {
-        width: 100%;
+    .actions { display: flex; flex-direction: column; gap: 6px; margin-top: auto; }
+    .actions .t-btn { width: 100%; min-height: 52px; font-size: 18px; }
+    .text-btn {
+      min-height: 48px; color: var(--red);
+      font-family: var(--font-head); font-weight: 400; font-size: 17px;
+    }
+    .text-btn.skip { font-family: var(--font-body); color: var(--muted); font-size: 15px; }
+
+    @media (min-width: 768px) {
+      .page-header { min-height: 44px; padding-top: 0; padding-bottom: 0; }
+      .back-btn { margin-left: -6px; }
+      .body {
+        flex: 0 0 auto;
+        display: grid;
+        grid-template-columns: minmax(0, 320px) minmax(0, 288px);
+        grid-template-areas: 'messages messages' 'main qr' 'actions qr' '. qr';
+        grid-template-rows: auto auto auto 1fr;
+        justify-content: center;
+        column-gap: 16px;
+        row-gap: 0;
         max-width: none;
-        max-height: 92vh;
-        border-radius: 16px 16px 0 0;
-        animation: slideUpMobile 0.3s ease-out;
+        padding: 16px;
       }
-      @keyframes slideUpMobile {
-        from { transform: translateY(100%); }
-        to { transform: translateY(0); }
+      .messages { grid-area: messages; margin-bottom: 12px; }
+      .panel { background: var(--card); border: 1px solid var(--line); padding: 14px; }
+      .main { grid-area: main; border-bottom: none; border-radius: var(--radius-card) var(--radius-card) 0 0; padding-bottom: 8px; }
+      .actions {
+        grid-area: actions; margin-top: 0; padding-top: 0;
+        border-top: none; border-radius: 0 0 var(--radius-card) var(--radius-card);
       }
-      .profile-card::before {
-        content: '';
-        display: block;
-        width: 36px;
-        height: 4px;
-        background: #D8DADF;
-        border-radius: 2px;
-        margin: 8px auto 0;
-        flex-shrink: 0;
-      }
-      .modal-header {
-        padding: 8px 16px 12px;
-        position: sticky;
-        top: 0;
-        background: white;
-        z-index: 1;
-      }
-      .modal-header h2 { font-size: 18px; }
-      .avatar-section { padding: 16px 16px 0; }
-      .avatar, .avatar-placeholder { width: 80px; height: 80px; }
-      .avatar-placeholder { font-size: 32px; }
-      form { padding: 12px 16px 16px; }
-      .form-group input { font-size: 16px; padding: 12px; }
-      button[type="submit"] { padding: 14px; font-size: 16px; }
-      .success-message, .error-message { margin: 12px 16px 0; }
-      .welcome-message { padding: 10px 16px; font-size: 13px; }
-      .skip-section { padding: 0 16px 12px; }
-      .skip-btn { padding: 12px 16px; font-size: 15px; }
-      .qr-image { max-width: 160px; }
-      .upload-btn { padding: 10px 16px; font-size: 15px; }
+      .qr-section { grid-area: qr; align-self: start; }
+      .qr-title { align-self: flex-start; font-size: 12px; }
+      .qr-image { width: 192px; }
+      .upload-btn { align-self: stretch; border-color: var(--paper); background: var(--paper); font-family: var(--font-head); font-weight: 400; }
+      .avatar-section .upload-btn { width: 100%; }
+      .qr-btn { align-self: stretch; }
+      .text-btn { min-height: 44px; font-family: var(--font-body); font-weight: 700; font-size: 13px; }
     }
   `],
 })
@@ -325,6 +264,10 @@ export class ProfileComponent implements OnInit {
       return false;
     }
     return true;
+  }
+
+  logout() {
+    this.authService.logout();
   }
 
   onSave() {

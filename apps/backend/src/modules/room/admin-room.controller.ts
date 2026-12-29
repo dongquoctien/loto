@@ -1,4 +1,6 @@
 import {
+  Inject,
+  forwardRef,
   Controller,
   Get,
   Put,
@@ -11,6 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AdminRoomService } from './admin-room.service';
+import { GameGateway } from '../gateway/game.gateway';
 import { JwtAuthGuard, AdminGuard } from '../../common/guards';
 import {
   AdminRoomFilterDto,
@@ -22,7 +25,11 @@ import {
 @Controller('admin/rooms')
 @UseGuards(JwtAuthGuard, AdminGuard)
 export class AdminRoomController {
-  constructor(private readonly adminRoomService: AdminRoomService) {}
+  constructor(
+    private readonly adminRoomService: AdminRoomService,
+    @Inject(forwardRef(() => GameGateway))
+    private readonly gameGateway: GameGateway,
+  ) {}
 
   /**
    * GET /api/admin/rooms - Get all rooms with filters
@@ -89,6 +96,7 @@ export class AdminRoomController {
     @Body() dto: CloseRoomDto,
   ) {
     const room = await this.adminRoomService.closeRoom(id, dto.reason);
+    await this.gameGateway.adminDissolveRoom(id);
     return this.adminRoomService.sanitizeForAdmin(room);
   }
 
@@ -97,6 +105,9 @@ export class AdminRoomController {
    */
   @Delete(':id')
   async deleteRoom(@Param('id', ParseIntPipe) id: number) {
+    // 404 first, then end the live game before the rows it writes to are gone
+    await this.adminRoomService.getRoomById(id);
+    await this.gameGateway.adminDissolveRoom(id);
     await this.adminRoomService.deleteRoom(id);
     return { success: true };
   }
@@ -111,6 +122,7 @@ export class AdminRoomController {
     @Body() dto: RemovePlayerDto,
   ) {
     await this.adminRoomService.removePlayer(id, userId, dto.reason);
+    await this.gameGateway.adminRemovePlayer(id, userId);
     return { success: true };
   }
 }

@@ -5,7 +5,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { RoomEntity } from './entities/room.entity';
 import { RoomPlayerEntity } from './entities/room-player.entity';
@@ -84,7 +84,7 @@ export class RoomService {
 
   async listActiveRooms(): Promise<RoomEntity[]> {
     return this.roomRepository.find({
-      where: { status: 'waiting' },
+      where: { status: In(['waiting', 'playing']) },
       relations: ['owner', 'players'],
       order: { createdAt: 'DESC' },
     });
@@ -137,11 +137,16 @@ export class RoomService {
         throw new ForbiddenException('Room is full');
       }
 
-      await this.roomPlayerRepository.save({
-        roomId: room.id,
-        userId,
-        isOnline: true,
-      });
+      // The client can send room:join twice at once; the second insert loses the race
+      try {
+        await this.roomPlayerRepository.save({
+          roomId: room.id,
+          userId,
+          isOnline: true,
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code !== 'ER_DUP_ENTRY') throw error;
+      }
     } else {
       existing.isOnline = true;
       await this.roomPlayerRepository.save(existing);
@@ -187,6 +192,11 @@ export class RoomService {
   async isOwner(roomId: number, userId: number): Promise<boolean> {
     const room = await this.roomRepository.findOne({ where: { id: roomId } });
     return room ? room.ownerId === userId : false;
+  }
+
+  /** A closed room stays closed */
+  async setStatus(roomId: number, status: 'waiting' | 'playing'): Promise<void> {
+    await this.roomRepository.update({ id: roomId, status: In(['waiting', 'playing']) }, { status });
   }
 
   async setPlayerReady(roomId: number, userId: number, isReady: boolean): Promise<void> {

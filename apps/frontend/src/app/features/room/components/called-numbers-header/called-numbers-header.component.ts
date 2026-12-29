@@ -21,7 +21,7 @@ import { CommonModule } from '@angular/common';
           </span>
         }
       </div>
-      @if (lastCalled !== null) {
+      @if (showBall && lastCalled !== null) {
         <div class="last-called">
           <span class="big-number">{{ lastCalled }}</span>
         </div>
@@ -32,97 +32,76 @@ import { CommonModule } from '@angular/common';
     .called-numbers-container {
       display: flex;
       align-items: center;
-      gap: 12px;
-      padding: 8px 16px;
-      background: #242526;
-      border-bottom: 1px solid #3A3B3C;
+      gap: 10px;
+      padding: 6px 12px;
+      background: var(--card);
+      border-bottom: 1px solid var(--line);
     }
-    .stats {
-      flex-shrink: 0;
-    }
+    .stats { flex-shrink: 0; }
     .count {
-      background: #3A3B3C;
-      padding: 4px 10px;
+      background: var(--gold);
+      color: var(--ink);
+      padding: 3px 10px;
       border-radius: 12px;
-      font-size: 12px;
-      font-weight: 600;
-      color: #B0B3B8;
+      font: 700 16px var(--font-num);
     }
     .numbers-scroll {
       flex: 1;
+      min-width: 0;
       display: flex;
       gap: 4px;
       overflow-x: auto;
-      padding: 4px 0;
-      scrollbar-width: thin;
-      scrollbar-color: #3A3B3C transparent;
+      padding: 6px 4px;
     }
     .numbers-scroll::-webkit-scrollbar { height: 4px; }
-    .numbers-scroll::-webkit-scrollbar-track { background: transparent; }
-    .numbers-scroll::-webkit-scrollbar-thumb { background: #3A3B3C; border-radius: 2px; }
-
     .number-ball {
       flex-shrink: 0;
-      width: 30px;
-      height: 30px;
+      width: 32px;
+      height: 32px;
       border-radius: 50%;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 12px;
-      font-weight: 600;
-      background: #3A3B3C;
-      color: #B0B3B8;
-      transition: all 0.3s;
+      font: 700 17px var(--font-num);
+      border: 2px solid var(--line);
+      color: var(--ink);
+      transition: transform 0.3s;
     }
-    .number-ball.recent {
-      background: darkred;
-      color: white;
-    }
+    .number-ball.recent { background: var(--red); border-color: var(--red); color: var(--card); }
     .number-ball.latest {
-      background: #FFD700;
-      color: #1C1E21;
+      background: var(--gold);
+      border-color: var(--gold);
+      color: var(--ink);
       animation: popIn 0.4s ease-out;
-      box-shadow: 0 0 12px rgba(255, 215, 0, 0.5);
     }
     @keyframes popIn {
       0% { transform: scale(0); opacity: 0; }
       60% { transform: scale(1.3); }
       100% { transform: scale(1); opacity: 1; }
     }
-    .last-called {
-      flex-shrink: 0;
-    }
+    .last-called { flex-shrink: 0; }
     .big-number {
       display: flex;
       align-items: center;
       justify-content: center;
-      width: 50px;
-      height: 50px;
+      width: 48px;
+      height: 48px;
       border-radius: 50%;
-      background: red;
-      color: white;
-      font-size: 22px;
-      font-weight: 800;
-      box-shadow: 0 4px 15px rgba(242, 24, 24, 0.5);
-      animation: pulse 1s ease-out;
-    }
-    @keyframes pulse {
-      0% { transform: scale(0.5); }
-      50% { transform: scale(1.2); }
-      100% { transform: scale(1); }
+      background: var(--red);
+      border: 3px solid var(--gold);
+      color: var(--card);
+      font: 700 26px var(--font-num);
     }
     .number-ball.search-highlight {
-      background: #00E676 !important;
-      color: #000 !important;
-      box-shadow: 0 0 16px rgba(0, 230, 118, 0.7);
+      background: var(--green);
+      border-color: var(--gold);
+      color: var(--card);
       transform: scale(1.25);
       z-index: 1;
       animation: searchPulse 1s ease-in-out infinite;
     }
     @keyframes searchPulse {
-      0%, 100% { box-shadow: 0 0 16px rgba(0, 230, 118, 0.7); }
-      50% { box-shadow: 0 0 24px rgba(0, 230, 118, 1); }
+      50% { box-shadow: 0 0 0 4px var(--gold); }
     }
   `],
 })
@@ -130,6 +109,7 @@ export class CalledNumbersHeaderComponent implements AfterViewChecked, OnChanges
   @Input() calledNumbers: number[] = [];
   @Input() lastCalled: number | null = null;
   @Input() highlightNumber: number | null = null;
+  @Input() showBall = true;
 
   @ViewChild('scrollContainer') scrollContainer!: ElementRef<HTMLDivElement>;
 
