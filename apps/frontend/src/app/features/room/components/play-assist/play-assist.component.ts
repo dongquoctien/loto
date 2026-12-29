@@ -36,11 +36,11 @@ import { Component, EventEmitter, Input, Output } from '@angular/core';
   styles: [
     `
       .assist {
-        display: flex; align-items: center; gap: 8px; min-height: 56px;
+        display: flex; align-items: center; gap: 8px; min-height: 66px;
         background: var(--card); border: 1px solid var(--line);
         border-radius: var(--radius-card); padding: 6px 8px 6px 12px;
       }
-      .assist.hot { background: var(--red-deep); border: 3px solid var(--gold); color: var(--card); }
+      .assist.hot { background: var(--red-deep); border: 3px solid var(--gold); color: var(--card); padding: 4px 6px 4px 10px; }
       .status { flex: 1; min-width: 0; display: flex; flex-direction: column; }
       .title { font: 400 19px var(--font-head); color: var(--gold); }
       .detail { font-size: 12px; }

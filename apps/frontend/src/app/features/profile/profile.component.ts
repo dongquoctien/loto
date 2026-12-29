@@ -11,29 +11,26 @@ import { ImageCropperComponent } from './image-cropper.component';
   standalone: true,
   imports: [CommonModule, FormsModule, ImageCropperComponent],
   template: `
-    <div class="profile-page" role="dialog" aria-modal="true" aria-labelledby="profile-title">
+    <div class="profile-page" (click)="onBackdrop($event)">
+     <div class="popup" role="dialog" aria-modal="true" aria-labelledby="profile-title">
       <header class="t-header page-header">
         @if (!isNewUser) {
           <button type="button" class="back-btn" aria-label="Quay lại" (click)="closed.emit()">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M15 5l-7 7 7 7" />
-            </svg>
+            <svg class="ico-back" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          <svg class="ico-x" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
         }
         <h2 id="profile-title" class="t-title">{{ isNewUser ? 'Chào mừng bạn!' : 'Hồ sơ' }}</h2>
       </header>
 
       <form class="body" (ngSubmit)="onSave()">
-        @if (isNewUser || success() || uploadError()) {
+        @if (isNewUser || uploadError()) {
           <div class="messages">
             @if (isNewUser) {
               <div class="welcome-message">
                 Hãy cập nhật hồ sơ của bạn để mọi người nhận ra bạn trong phòng chơi.
                 Đừng quên tải lên mã QR chuyển khoản để nhận thưởng nhé!
               </div>
-            }
-            @if (success()) {
-              <div class="success-message" role="status">Cập nhật thành công!</div>
             }
             @if (uploadError()) {
               <div class="error-message" role="alert">{{ uploadError() }}</div>
@@ -72,8 +69,8 @@ import { ImageCropperComponent } from './image-cropper.component';
         </div>
 
         <div class="panel actions">
-          <button type="submit" class="t-btn" [disabled]="saving()">
-            {{ saving() ? 'Đang lưu...' : (isNewUser ? 'Hoàn Tất Hồ Sơ' : 'Lưu') }}
+          <button type="submit" class="t-btn" [disabled]="saving()" aria-live="polite">
+            {{ saving() ? 'Đang lưu...' : success() ? 'Đã lưu ✓' : isNewUser ? 'Hoàn tất hồ sơ' : 'Lưu' }}
           </button>
           @if (isNewUser) {
             <button type="button" class="text-btn skip" (click)="closed.emit()">Bỏ qua, để sau</button>
@@ -82,6 +79,7 @@ import { ImageCropperComponent } from './image-cropper.component';
           }
         </div>
       </form>
+     </div>
     </div>
 
     @if (cropperFile()) {
@@ -107,6 +105,8 @@ import { ImageCropperComponent } from './image-cropper.component';
       color: var(--ink);
       padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
     }
+    .popup { flex: 1 0 auto; display: flex; flex-direction: column; }
+    .ico-x { display: none; }
     .page-header { min-height: 64px; flex-shrink: 0; }
     .page-header h2 { font-size: 20px; }
     .back-btn {
@@ -126,11 +126,10 @@ import { ImageCropperComponent } from './image-cropper.component';
       padding: 12px 13px calc(16px + env(safe-area-inset-bottom));
     }
     .messages { display: flex; flex-direction: column; gap: 8px; }
-    .welcome-message, .success-message, .error-message {
+    .welcome-message, .error-message {
       padding: 12px; border-radius: var(--radius-input); font-size: 14px; line-height: 1.5;
       background: var(--gold-soft);
     }
-    .success-message { border: 1px solid var(--green); color: var(--green); }
     .error-message { border: 1px solid var(--red); color: var(--red); }
 
     .main { display: flex; flex-direction: column; gap: 8px; }
@@ -141,6 +140,7 @@ import { ImageCropperComponent } from './image-cropper.component';
       background: var(--red); color: var(--card); font-size: 34px; font-weight: 700;
     }
     .upload-btn {
+      font-family: var(--font-body);
       display: inline-flex; align-items: center; justify-content: center;
       min-height: 44px; padding: 0 22px;
       border: 1px solid var(--line); border-radius: 22px;
@@ -159,15 +159,19 @@ import { ImageCropperComponent } from './image-cropper.component';
 
     .actions { display: flex; flex-direction: column; gap: 6px; margin-top: auto; }
     .actions .t-btn { width: 100%; min-height: 52px; font-size: 18px; }
-    .text-btn {
-      min-height: 48px; color: var(--red);
-      font-family: var(--font-head); font-weight: 400; font-size: 17px;
-    }
-    .text-btn.skip { font-family: var(--font-body); color: var(--muted); font-size: 15px; }
+    .text-btn { min-height: 48px; color: var(--red); font-family: var(--font-body); font-weight: 700; font-size: 14px; }
+    .text-btn.skip { color: var(--muted); }
 
     @media (min-width: 768px) {
-      .page-header { min-height: 44px; padding-top: 0; padding-bottom: 0; }
-      .back-btn { margin-left: -6px; }
+      .profile-page { align-items: center; justify-content: center; padding: 24px; background: var(--overlay); overflow: hidden; }
+      .popup {
+        flex: 0 1 auto; width: min(680px, 100%); max-height: 100%; overflow-y: auto;
+        border-radius: 22px; background: var(--paper); box-shadow: 0 24px 60px rgba(42, 26, 18, 0.35);
+      }
+      .page-header { min-height: 56px; }
+      .back-btn { order: 3; margin: 0 0 0 auto; }
+      .ico-back { display: none; }
+      .ico-x { display: block; }
       .body {
         flex: 0 0 auto;
         display: grid;
@@ -190,10 +194,10 @@ import { ImageCropperComponent } from './image-cropper.component';
       .qr-section { grid-area: qr; align-self: start; }
       .qr-title { align-self: flex-start; font-size: 12px; }
       .qr-image { width: 192px; }
-      .upload-btn { align-self: stretch; border-color: var(--paper); background: var(--paper); font-family: var(--font-head); font-weight: 400; }
+      .upload-btn { align-self: stretch; border-color: var(--paper); background: var(--paper); }
       .avatar-section .upload-btn { width: 100%; }
       .qr-btn { align-self: stretch; }
-      .text-btn { min-height: 44px; font-family: var(--font-body); font-weight: 700; font-size: 13px; }
+      .text-btn { min-height: 44px; }
     }
   `],
 })
@@ -270,6 +274,10 @@ export class ProfileComponent implements OnInit {
     this.authService.logout();
   }
 
+  onBackdrop(event: Event): void {
+    if (event.target === event.currentTarget && !this.isNewUser) this.closed.emit();
+  }
+
   onSave() {
     this.saving.set(true);
     this.http
@@ -292,6 +300,8 @@ export class ProfileComponent implements OnInit {
   }
 
   private uploadFile(file: File, field: string) {
+    const failed = () => this.uploadError.set('Chưa tải ảnh lên được, bạn thử lại nhé');
+    this.uploadError.set('');
     const formData = new FormData();
     formData.append('file', file);
 
@@ -303,8 +313,10 @@ export class ProfileComponent implements OnInit {
           .put(`${environment.apiUrl}/user/profile`, { [field]: fullUrl })
           .subscribe({
             next: (user: any) => this.authService.updateUser(user),
+            error: failed,
           });
       },
+      error: failed,
     });
   }
 }
