@@ -180,6 +180,12 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
         </div>
       }
 
+      <div class="quick-replies">
+        @for (text of quickReplies; track text) {
+          <button type="button" [disabled]="!chatService.ready()" (click)="sendQuick(text)">{{ text }}</button>
+        }
+      </div>
+
       <form class="input-area" (submit)="sendMessage($event)">
         <button type="button" class="sticker-btn" (click)="toggleStickerPicker($event)" aria-label="Sticker">
           <ng-icon name="iconoirEmoji"></ng-icon>
@@ -202,6 +208,8 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
     </div>
   `,
   styles: [`
+    .quick-replies { display: flex; gap: 6px; padding: 6px 10px 0; overflow-x: auto; flex-shrink: 0; scrollbar-width: none; }
+    .quick-replies button { flex-shrink: 0; min-height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-size: 13px; }
     :host { display: flex; flex-direction: column; flex: 1; min-height: 0; }
     .chat-panel {
       display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative;
@@ -469,6 +477,13 @@ export class ChatPanelComponent implements AfterViewChecked, OnInit {
     this.chatService.sendMessage(this.newMessage);
     this.newMessage = '';
     // Always scroll to bottom when user sends message
+    this.shouldScrollToBottom = true;
+  }
+
+  readonly quickReplies = ['Chúc mừng!', 'Kêu chậm thôi', 'Xui quá', 'Lẹ lên nào'];
+
+  sendQuick(text: string): void {
+    this.chatService.sendMessage(text);
     this.shouldScrollToBottom = true;
   }
 

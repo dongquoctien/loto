@@ -17,7 +17,9 @@ import { RoomEntity } from '../room/entities/room.entity';
 import { ChatService } from '../room/chat.service';
 import { TicketService } from '../ticket/ticket.service';
 import { UserService } from '../user/user.service';
-import { WinType, LineDetails, getWaitingLines, TicketData, ChatSendPayload, ChatMessagePayload, ChatTypingPayload, PaymentTogglePaidPayload, PaymentReportData } from '@loto/shared';
+import { WinType, LineDetails, getWaitingLines, TicketData, ChatSendPayload, ChatMessagePayload, ChatTypingPayload, PaymentTogglePaidPayload, PaymentReportData, FunPlayer, FunState, LixiMode, LixiView, LUCKY_WINDOW, LIXI_TOTALS } from '@loto/shared';
+import { ReportService } from '../game/report.service';
+import { Envelope, RoomFun } from './room-fun';
 import { StickerService } from '../sticker/sticker.service';
 
 interface AuthenticatedSocket extends Socket {
@@ -81,6 +83,7 @@ export class GameGateway
     private readonly ticketService: TicketService,
     private readonly userService: UserService,
     private readonly stickerService: StickerService,
+    private readonly reportService: ReportService,
   ) {}
 
   /** Broadcast room creation to all connected clients (for lobby updates) */
@@ -277,6 +280,9 @@ export class GameGateway
   /** sessionId -> userId -> how many numbers that player is waiting for */
   private nearWinCounts = new Map<number, Map<number, number>>();
   private nearWinLines = new Map<number, Set<string>>();
+  /** sessionId -> userId -> the numbers themselves; only their count and union leave the server */
+  private nearWinNumbers = new Map<number, Map<number, number[]>>();
+  private readonly fun = new RoomFun();
   private nearWinQueues = new Map<number, Promise<void>>();
 
   @SubscribeMessage('room:join')
@@ -402,6 +408,7 @@ export class GameGateway
       markedCells: userMarkedCells,
       chatHistory,
       nearWins: Object.fromEntries(this.nearWinCounts.get(sessionId) ?? []),
+      nearWinUnion: this.waitingUnion(sessionId),
     });
 
     // If game is paused for kinh, send claims to reconnecting client
@@ -525,6 +532,7 @@ export class GameGateway
           this.server.to(`room:${roomId}`).emit('sheet:released', { sheetIds, userId });
         }
         this.nearWinCounts.get(sessionId)?.delete(userId);
+        this.nearWinNumbers.get(sessionId)?.delete(userId);
         this.server.to(`room:${roomId}`).emit('player:near-win', { userId, displayName: '', avatarUrl: null, nearWinCount: 0 });
 
         const room = await this.roomService.findById(roomId);
@@ -1150,6 +1158,8 @@ export class GameGateway
     this.autoCallWanted.delete(sessionId);
     this.nearWinCounts.delete(sessionId);
     this.nearWinLines.delete(sessionId);
+    this.nearWinNumbers.delete(sessionId);
+    this.fun.picks.delete(sessionId);
     this.nearWinQueues.delete(sessionId);
   }
 
@@ -1226,6 +1236,129 @@ export class GameGateway
       // Broadcast to all players in the room
       this.server.to(`room:${room.id}`).emit('chat:message', message);
     });
+  }
+
+  // ----- Just for fun: lucky numbers, thrown stickers, play-money envelopes -----
+
+  @SubscribeMessage('fun:state')
+  async handleFunState(@ConnectedSocket() client: AuthenticatedSocket) {
+    await this.roomAction(client, {}, async (room, userId) => {
+      client.emit('fun:state', await this.buildFunState(room, userId));
+    });
+  }
+
+  @SubscribeMessage('fun:lucky')
+  async handleLuckyPick(@ConnectedSocket() client: AuthenticatedSocket, @MessageBody() data: { number: number }) {
+    await this.roomAction(client, {}, async (room, userId) => {
+      const session = this.gameService.findSessionForRoom(room.id);
+      if (!session || session.state.status !== 'preparing') {
+        throw new Error('Chỉ chọn số hên trước khi ván bắt đầu');
+      }
+      const number = data?.number;
+      if (!Number.isInteger(number) || number < 1 || number > 90) throw new Error('Số hên phải từ 1 đến 90');
+      this.fun.setPick(session.sessionId, { ...(await this.funPlayer(userId)), number });
+      this.server.to(`room:${room.id}`).emit('fun:picks', { sessionId: session.sessionId, picks: this.fun.picksOf(session.sessionId) });
+    });
+  }
+
+  @SubscribeMessage('fun:throw')
+  async handleThrow(
+    @ConnectedSocket() client: AuthenticatedSocket,
+    @MessageBody() data: { stickerId: string; targetUserId?: number | null },
+  ) {
+    await this.roomAction(client, {}, async (room, userId) => {
+      const sticker = await this.stickerService.getByStickerId(String(data?.stickerId));
+      if (!sticker || !sticker.isActive) throw new Error('Sticker không tồn tại');
+      const target = data.targetUserId ?? null;
+      if (target !== null && (target === userId || !room.players.some((p) => p.userId === target))) {
+        throw new Error('Người này không ở trong phòng');
+      }
+      if (!this.fun.canThrow(userId)) return;
+      this.server.to(`room:${room.id}`).emit('fun:thrown', {
+        from: await this.funPlayer(userId),
+        to: target === null ? null : await this.funPlayer(target),
+        url: sticker.url,
+      });
+    });
+  }
+
+  @SubscribeMessage('fun:lixi-give')
+  async handleLixiGive(
+    @ConnectedSocket() client: AuthenticatedSocket,
+    @MessageBody() data: { total: number; mode: LixiMode },
+  ) {
+    await this.roomAction(client, {}, async (room, userId) => {
+      const last = await this.reportService.getLastRound(room.id);
+      if (!last || last.winnerId !== userId) throw new Error('Chỉ người thắng ván vừa rồi mới phát lì xì được');
+      if (this.fun.envelopes.has(last.sessionId)) throw new Error('Ván này đã phát lì xì rồi');
+      if (!(LIXI_TOTALS as readonly number[]).includes(data?.total)) throw new Error('Mức lộc không hợp lệ');
+      const receivers = last.playerIds.filter((id) => id !== userId);
+      if (!receivers.length) throw new Error('Không có ai để nhận lì xì');
+      this.fun.envelopes.set(last.sessionId, {
+        giverId: userId,
+        total: data.total,
+        shares: RoomFun.split(data.total, receivers, data.mode === 'even' ? 'even' : 'random'),
+        opened: new Set(),
+      });
+      await this.sendFunStateToRoom(room);
+    });
+  }
+
+  @SubscribeMessage('fun:lixi-open')
+  async handleLixiOpen(@ConnectedSocket() client: AuthenticatedSocket, @MessageBody() data: { sessionId: number }) {
+    await this.roomAction(client, {}, async (room, userId) => {
+      const envelope = this.fun.envelopes.get(data?.sessionId);
+      const last = await this.reportService.getLastRound(room.id);
+      if (!envelope || last?.sessionId !== data.sessionId || !envelope.shares.has(userId)) {
+        throw new Error('Không có bao lì xì cho bạn');
+      }
+      envelope.opened.add(userId);
+      client.emit('fun:state', await this.buildFunState(room, userId));
+    });
+  }
+
+  private async funPlayer(userId: number): Promise<FunPlayer> {
+    const user = await this.userService.findById(userId);
+    return { userId, name: user.displayName || user.username, avatarUrl: user.avatarUrl };
+  }
+
+  private async buildFunState(room: RoomEntity, userId: number): Promise<FunState> {
+    const session = this.gameService.findSessionForRoom(room.id);
+    const sessionId = session?.sessionId ?? 0;
+    const last = await this.reportService.getLastRound(room.id);
+    const envelope = last ? this.fun.envelopes.get(last.sessionId) : undefined;
+    return {
+      sessionId,
+      picks: this.fun.picksOf(sessionId),
+      lixi: last && envelope ? await this.lixiView(last.sessionId, envelope, userId) : null,
+      canGiveLixi: !!last && !envelope && last.winnerId === userId && last.playerIds.some((id) => id !== userId),
+    };
+  }
+
+  private async lixiView(sessionId: number, envelope: Envelope, userId: number): Promise<LixiView> {
+    const sees = envelope.giverId === userId || envelope.opened.has(userId);
+    const shares = sees
+      ? await Promise.all([...envelope.shares].map(async ([id, amount]) => ({ ...(await this.funPlayer(id)), amount })))
+      : null;
+    return {
+      sessionId,
+      giver: await this.funPlayer(envelope.giverId),
+      total: envelope.total,
+      unopened: envelope.shares.size - envelope.opened.size,
+      shares: shares?.sort((a, b) => b.amount - a.amount) ?? null,
+      mine: envelope.shares.has(userId) && !envelope.opened.has(userId),
+    };
+  }
+
+  /** Each player sees a different envelope, so it goes out on their own channels */
+  private async sendFunStateToRoom(room: RoomEntity): Promise<void> {
+    for (const player of room.players) {
+      this.server.to(userChannel(player.userId)).emit('fun:state', await this.buildFunState(room, player.userId));
+    }
+  }
+
+  private waitingUnion(sessionId: number): number {
+    return new Set([...(this.nearWinNumbers.get(sessionId)?.values() ?? [])].flat()).size;
   }
 
   @SubscribeMessage('chat:typing')
@@ -1318,6 +1451,13 @@ export class GameGateway
       remaining: state.remainingNumbers.length,
     });
 
+    const order = state.calledNumbers.length;
+    if (order <= LUCKY_WINDOW) {
+      for (const pick of this.fun.picksOf(sessionId)) {
+        if (pick.number === number) this.server.to(`room:${roomId}`).emit('fun:lucky-hit', { ...pick, order });
+      }
+    }
+
     this.refreshNearWins(sessionId, roomId);
   }
 
@@ -1362,6 +1502,7 @@ export class GameGateway
     for (const [userId, sheetIds] of userSheets) {
       let count = 0;
       let newLine = false;
+      let numbers: number[] = [];
       if (!state.penalizedPlayers.has(userId)) {
         const tickets: TicketData[] = [];
         const marked = new Map<number, Set<number>>();
@@ -1379,7 +1520,8 @@ export class GameGateway
           }
         }
         const lines = getWaitingLines(tickets, calledSet, marked, enabledWinTypes);
-        count = new Set(lines.map((line) => line.missingNumber)).size;
+        numbers = [...new Set(lines.map((line) => line.missingNumber))].sort((a, b) => a - b);
+        count = numbers.length;
 
         // A line is announced once: unticking and ticking it again is not news
         let seen = this.nearWinLines.get(sessionId);
@@ -1391,8 +1533,12 @@ export class GameGateway
         }
       }
 
-      if (!newLine && count === (counts.get(userId) ?? 0)) continue;
+      let waiting = this.nearWinNumbers.get(sessionId);
+      if (!waiting) this.nearWinNumbers.set(sessionId, (waiting = new Map()));
+      const unchanged = numbers.join() === (waiting.get(userId) ?? []).join();
+      if (!newLine && unchanged && count === (counts.get(userId) ?? 0)) continue;
       counts.set(userId, count);
+      waiting.set(userId, numbers);
 
       const user = await this.userService.findById(userId);
       this.server.to(`room:${roomId}`).emit('player:near-win', {
@@ -1401,6 +1547,7 @@ export class GameGateway
         avatarUrl: user.avatarUrl,
         nearWinCount: count,
         newLine,
+        union: this.waitingUnion(sessionId),
       });
     }
   }

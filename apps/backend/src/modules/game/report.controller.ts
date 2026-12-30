@@ -22,6 +22,12 @@ export class ReportController {
     return this.reportService.getPersonalReport(user.id, room.id);
   }
 
+  @Get('leaderboard')
+  async roomLeaderboard(@Param('code') roomCode: string, @CurrentUser() user: UserEntity) {
+    const room = await this.findRoomAsMember(roomCode, user.id);
+    return this.reportService.getLeaderboard({ roomId: room.id });
+  }
+
   @Get('room')
   async getRoomReport(@Param('code') roomCode: string, @CurrentUser() user: UserEntity) {
     const room = await this.findRoomAsMember(roomCode, user.id);
@@ -34,5 +40,23 @@ export class ReportController {
       throw new ForbiddenException('Bạn không ở trong phòng này');
     }
     return room;
+  }
+}
+
+/** Monday 00:00 in Vietnam (UTC+7), as an instant */
+export function startOfVietnamWeek(now = new Date()): Date {
+  const local = new Date(now.getTime() + 7 * 3600_000);
+  const monday = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() - ((local.getUTCDay() + 6) % 7));
+  return new Date(monday - 7 * 3600_000);
+}
+
+@Controller('leaderboard')
+@UseGuards(JwtAuthGuard)
+export class LeaderboardController {
+  constructor(private readonly reportService: ReportService) {}
+
+  @Get('week')
+  week() {
+    return this.reportService.getLeaderboard({ since: startOfVietnamWeek() });
   }
 }

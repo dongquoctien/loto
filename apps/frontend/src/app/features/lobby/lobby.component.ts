@@ -35,11 +35,13 @@ interface Room {
   players: unknown[];
   password: string | null;
 }
+import { LeaderboardRow } from '@loto/shared';
+import { LeaderboardDialogComponent } from '../../core/components/leaderboard-dialog.component';
 
 @Component({
   selector: 'app-lobby',
   standalone: true,
-  imports: [CommonModule, FormsModule, ProfileComponent, NgIcon],
+  imports: [CommonModule, FormsModule, ProfileComponent, NgIcon, LeaderboardDialogComponent],
   viewProviders: [
     provideIcons({
       iconoirLock,
@@ -100,6 +102,16 @@ interface Room {
       </header>
 
       <main class="content">
+        @if (leader(); as top) {
+          <button type="button" class="leader" (click)="showBoard.set(true)">
+            <span class="leader-ava">{{ top.name.charAt(0).toUpperCase() }}</span>
+            <span class="leader-who"><strong class="t-title">Bảng vàng tuần này</strong><small>{{ top.name }} · Thần Tài</small></span>
+            <b class="t-num">+{{ top.net.toLocaleString('vi-VN') }}đ</b>
+          </button>
+        }
+        @if (showBoard()) {
+          <app-leaderboard-dialog (closed)="showBoard.set(false)"></app-leaderboard-dialog>
+        }
         @if (rooms().length) {
           <div class="rooms-head">
             <div>
@@ -355,6 +367,12 @@ interface Room {
     .dropdown-menu button:hover { background: var(--paper); }
 
     .content { padding: 14px 13px calc(100px + env(safe-area-inset-bottom, 0px)); }
+    .leader { width: 100%; max-width: 640px; margin: 0 auto 14px; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 16px; background: var(--red); border: 3px solid var(--gold); color: var(--card); text-align: left; }
+    .leader-ava { width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; background: var(--card); color: var(--red); display: flex; align-items: center; justify-content: center; font-weight: 700; }
+    .leader-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .leader-who strong { color: var(--gold); font-size: 16px; }
+    .leader-who small { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .leader b { color: var(--gold); font-size: 20px; }
     .rooms-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
     .rooms-head h2 { font-size: 18px; }
     .online { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
@@ -468,6 +486,14 @@ interface Room {
   `],
 })
 export class LobbyComponent implements OnInit, OnDestroy {
+  private boardHttp = inject(HttpClient);
+  /** First place of the week, shown above the room list */
+  leader = signal<LeaderboardRow | null>(null);
+  showBoard = signal(false);
+  private readonly loadLeader = this.boardHttp
+    .get<LeaderboardRow[]>(`${environment.apiUrl}/leaderboard/week`)
+    .subscribe({ next: (rows) => this.leader.set(rows[0] ?? null), error: () => this.leader.set(null) });
+
   private authService = inject(AuthService);
   private socketService = inject(SocketService);
   private http = inject(HttpClient);

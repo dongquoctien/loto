@@ -13,8 +13,9 @@ import {
   RoomReportPlayer,
   SettlementPayment,
   SettlementStatus,
+  LeaderboardRow,
 } from '@loto/shared';
-import { In } from 'typeorm';
+import { In, MoreThanOrEqual } from 'typeorm';
 import { SettlementPaymentEntity } from './entities/settlement-payment.entity';
 
 @Injectable()
@@ -211,6 +212,55 @@ export class ReportService {
       iOwe: Array.from(iOweMap.values()).sort((a, b) => b.amount - a.amount),
       payments: await this.withNames(payments),
     };
+  }
+
+  /** The latest finished round that has a winner, with everyone who bought a sheet in it. */
+  async getLastRound(roomId: number): Promise<{ sessionId: number; winnerId: number; playerIds: number[] } | null> {
+    const session = await this.sessionRepo.findOne({
+      where: { roomId, status: 'finished' },
+      order: { id: 'DESC' },
+      relations: ['gameResults', 'purchasedSheets'],
+    });
+    const result = session?.gameResults[0];
+    if (!session || !result) return null;
+    const playerIds = [...new Set(session.purchasedSheets.map((s) => s.userId))];
+    return { sessionId: session.id, winnerId: result.winnerId, playerIds };
+  }
+
+  /** Who is ahead, best first: one room's whole history, or everything since Monday (Vietnam time). */
+  async getLeaderboard(filter: { roomId: number } | { since: Date }): Promise<LeaderboardRow[]> {
+    const sessions = await this.sessionRepo.find({
+      where: 'roomId' in filter
+        ? { roomId: filter.roomId, status: 'finished' }
+        : { status: 'finished', gameResults: { createdAt: MoreThanOrEqual(filter.since) } },
+      relations: ['gameResults', 'purchasedSheets', 'room'],
+    });
+
+    const totals = new Map<number, { net: number; wins: number; games: number }>();
+    for (const session of sessions) {
+      const result = session.gameResults[0];
+      if (!result) continue;
+      const price = session.pricePerSheet ?? session.room?.pricePerSheet ?? 10000;
+      const sheets = session.purchasedSheets;
+      for (const userId of new Set(sheets.map((s) => s.userId))) {
+        const total = totals.get(userId) ?? { net: 0, wins: 0, games: 0 };
+        total.games++;
+        if (userId === result.winnerId) {
+          total.wins++;
+          total.net += sheets.filter((s) => s.userId !== userId).length * price;
+        } else {
+          total.net -= sheets.filter((s) => s.userId === userId).length * price;
+        }
+        totals.set(userId, total);
+      }
+    }
+
+    const top = [...totals].filter(([, t]) => t.net > 0).sort(([, a], [, b]) => b.net - a.net).slice(0, 3);
+    const users = top.length ? await this.userRepo.findBy({ id: In(top.map(([id]) => id)) }) : [];
+    return top.map(([userId, total]) => {
+      const user = users.find((u) => u.id === userId);
+      return { userId, name: user?.displayName || user?.username || `User ${userId}`, avatarUrl: user?.avatarUrl ?? null, ...total };
+    });
   }
 
   async getRoomReport(roomId: number): Promise<RoomReport> {

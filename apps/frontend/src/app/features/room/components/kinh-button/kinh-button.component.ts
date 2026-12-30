@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter } from '@angular/core';
+import { Component, ElementRef, EventEmitter, HostListener, Input, Output, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { checkAllWins, TicketData as SharedTicketData, WinType, LineDetails } from '@loto/shared';
 
@@ -33,6 +33,9 @@ interface DetectedWin {
               (click)="onKinh()">
         KINH!
       </button>
+      @if (getDetectedWins().length > 0 && !disabled) {
+        <div class="key-hint">Phím cách để hô Kinh</div>
+      }
       @if (getDetectedWins().length === 0 && !disabled) {
         <div class="no-win-hint">Chưa đủ điều kiện thắng</div>
       }
@@ -40,6 +43,8 @@ interface DetectedWin {
   `,
   styles: [`
     .kinh-wrapper { text-align: center; }
+    .key-hint { display: none; margin-top: 4px; font-size: 12px; color: var(--muted); }
+    @media (min-width: 1024px) and (hover: hover) { .key-hint { display: block; } }
     .win-detected-info {
       background: var(--card);
       border: 2px solid var(--green);
@@ -74,6 +79,20 @@ interface DetectedWin {
   `],
 })
 export class KinhButtonComponent {
+  private host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  /** Space claims the win, unless the player is typing or on a control, or this copy is not on screen. */
+  @HostListener('document:keydown.space', ['$event'])
+  onSpace(event: Event) {
+    const key = event as KeyboardEvent;
+    const target = key.target as HTMLElement | null;
+    if (key.repeat || target?.closest('input, textarea, select, button, a, [contenteditable]')) return;
+    if (!this.host.nativeElement.getClientRects().length || !this.host.nativeElement.firstElementChild?.getClientRects().length) return;
+    if (this.disabled || !this.getDetectedWins().length) return;
+    key.preventDefault();
+    this.onKinh();
+  }
+
   @Input() disabled = false;
   @Input() ownedTickets: OwnedTicket[] = [];
   @Input() calledNumbers: number[] = [];
