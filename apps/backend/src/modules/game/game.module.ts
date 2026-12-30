@@ -9,6 +9,7 @@ import { PenaltyEntity } from './entities/penalty.entity';
 import { KinhClaimEntity } from './entities/kinh-claim.entity';
 import { GameService } from './game.service';
 import { ReportService } from './report.service';
+import { SettlementPaymentEntity } from './entities/settlement-payment.entity';
 import { ReportController } from './report.controller';
 import { AdminStatsService } from './admin-stats.service';
 import { AdminStatsController } from './admin-stats.controller';
@@ -28,6 +29,7 @@ import { UserEntity } from '../user/user.entity';
       GameResultEntity,
       PenaltyEntity,
       KinhClaimEntity,
+      SettlementPaymentEntity,
       RoomEntity,
       UserEntity,
     ]),

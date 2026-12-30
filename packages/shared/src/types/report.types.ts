@@ -8,6 +8,20 @@ export interface PlayerDebt {
   avatarUrl: string | null;
   amount: number; // Total amount owed
   gameCount: number; // Number of games
+  qrCodeUrl?: string | null; // Set for the people I owe
+}
+
+export type SettlementStatus = 'pending' | 'confirmed' | 'rejected' | 'cancelled';
+
+/** A transfer the payer reported. It counts in the ledger once the receiver confirms it. */
+export interface SettlementPayment {
+  id: number;
+  fromUserId: number;
+  toUserId: number;
+  fromName: string;
+  toName: string;
+  amount: number;
+  status: SettlementStatus;
 }
 
 export interface PersonalReport {
@@ -18,6 +32,7 @@ export interface PersonalReport {
   gamesPlayed: number;
   owedToMe: PlayerDebt[]; // Others owe me
   iOwe: PlayerDebt[]; // I owe others
+  payments: SettlementPayment[]; // Mine, pending or confirmed
 }
 
 export interface RoomReportPlayer {

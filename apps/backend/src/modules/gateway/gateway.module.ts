@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { GameGateway } from './game.gateway';
+import { PaymentController } from './payment.controller';
 import { getJwtSecret } from '../../config/jwt-secret';
 import { GameModule } from '../game/game.module';
 import { RoomModule } from '../room/room.module';
@@ -24,6 +25,7 @@ import { StickerModule } from '../sticker/sticker.module';
     UserModule,
     StickerModule,
   ],
+  controllers: [PaymentController],
   providers: [GameGateway],
   exports: [GameGateway],
 })
