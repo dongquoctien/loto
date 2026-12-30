@@ -25,7 +25,8 @@ type TabType = 'players' | 'chat';
   viewProviders: [provideIcons({ iconoirGroup, iconoirChatBubble })],
   template: `
     <aside class="player-sidebar">
-      <!-- Tab Headers -->
+      <!-- Tab Headers: on tablet and desktop the chat has its own floating window instead -->
+      @if (showChat) {
       <div class="tab-headers">
         <button
           type="button"
@@ -51,9 +52,11 @@ type TabType = 'players' | 'chat';
         </button>
       </div>
 
+      }
+
       <!-- Tab Content -->
       <div class="tab-content">
-        @if (activeTab() === 'players') {
+        @if (activeTab() === 'players' || !showChat) {
           <div class="players-content">
             <h3 class="list-title">Trong phòng · {{ players.length }} người</h3>
             <!-- Current user (me) at top -->
@@ -83,14 +86,14 @@ type TabType = 'players' | 'chat';
         <span class="player-info">
           <span class="player-line">
             <span class="player-name">{{ player.displayName }}{{ me ? ' (Bạn)' : '' }}</span>
+          </span>
+          <span class="player-badges">
             @if (player.winCount > 0) {
               <span class="win-count-badge" [ngClass]="'rank-' + getRank(player.winCount)" title="Số ván thắng">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v2h4v3a4 4 0 0 1-4.3 4A5 5 0 0 1 13 14.9V18h3v3H8v-3h3v-3.1A5 5 0 0 1 7.3 12 4 4 0 0 1 3 8V5h4V3Zm-2 4v1a2 2 0 0 0 2 2V7H5Zm12 0v3a2 2 0 0 0 2-2V7h-2Z"/></svg>
                 {{ player.winCount }}
               </span>
             }
-          </span>
-          <span class="player-badges">
             @if (player.userId === ownerId) {
               <span class="owner-badge">Chủ phòng</span>
             }
@@ -209,7 +212,7 @@ type TabType = 'players' | 'chat';
     .status-dot.online { background: #2e9e4f; }
     .player-info { display: flex; flex: 1; flex-direction: column; min-width: 0; }
     .player-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
-    .player-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700; }
+    .player-name { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 14px; line-height: 1.3; font-weight: 700; }
     .player-badges { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 12px; font-weight: 400; color: var(--muted); }
     .owner-badge { font-weight: 600; }
     .penalty-badge { color: var(--red); font-weight: 700; }
@@ -239,7 +242,7 @@ type TabType = 'players' | 'chat';
 
     /* Room for the sidebar expand button placed over the top right corner */
     @media (min-width: 768px) {
-      .tab-headers { padding-right: 36px; }
+      .players-content { padding-bottom: 80px; }
     }
   `],
 })
@@ -252,6 +255,7 @@ export class PlayerListComponent implements OnInit, OnDestroy, OnChanges {
   @Input() kinhClaimantIds: number[] = [];
   @Input() roomStatus: 'waiting' | 'playing' = 'waiting';
   @Input() isSheetOpen = false;
+  @Input() showChat = true;
   @Output() playerClick = new EventEmitter<number>();
 
   chatService = inject(ChatService);
@@ -266,6 +270,9 @@ export class PlayerListComponent implements OnInit, OnDestroy, OnChanges {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['showChat'] && !this.showChat) {
+      this.activeTab.set('players');
+    }
     // When sheet opens and chat tab is active, mark panel as open
     if (changes['isSheetOpen'] && this.isSheetOpen && this.activeTab() === 'chat') {
       this.chatService.openPanel();

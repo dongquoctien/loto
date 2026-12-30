@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, signal, computed, effect, inject, HostListener, ViewChild, afterNextRender } from '@angular/core';
+import { Component, OnInit, OnDestroy, signal, computed, effect, inject, HostListener, ViewChild, afterNextRender, DestroyRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -16,8 +16,6 @@ import {
   iconoirSettings,
   iconoirPause,
   iconoirChatBubble,
-  iconoirExpand,
-  iconoirCollapse,
 } from '@ng-icons/iconoir';
 import { SocketService } from '../../core/services/socket.service';
 import { AuthService } from '../../core/services/auth.service';
@@ -89,12 +87,14 @@ interface SheetInfo {
   tickets: TicketData[];
 }
 import { ChatFloatsComponent } from './components/chat-floats/chat-floats.component';
+import { ChatFabComponent } from './components/chat-fab/chat-fab.component';
 
 @Component({
   selector: 'app-room',
   standalone: true,
   imports: [
     ChatFloatsComponent,
+    ChatFabComponent,
     CommonModule,
     FormsModule,
     NgIcon,
@@ -127,8 +127,6 @@ import { ChatFloatsComponent } from './components/chat-floats/chat-floats.compon
       iconoirSettings,
       iconoirPause,
       iconoirChatBubble,
-      iconoirExpand,
-      iconoirCollapse,
     }),
   ],
   template: `
@@ -198,7 +196,7 @@ import { ChatFloatsComponent } from './components/chat-floats/chat-floats.compon
                 <span class="pill t-num prize">THƯỞNG {{ totalKinhPrize() | number:'1.0-0' }}đ</span>
               }
             } @else {
-              <span class="price">
+              <span class="price" [class.with-prize]="totalKinhPrize() > 0">
                 @if (isOwner()) { <b>Chủ phòng</b> · }
                 {{ room()?.pricePerSheet | number:'1.0-0' }}đ / tờ
               </span>
@@ -228,6 +226,9 @@ import { ChatFloatsComponent } from './components/chat-floats/chat-floats.compon
               <button class="hbtn" (click)="toggleSound()" title="Âm thanh game" aria-label="Âm thanh game">
                 <ng-icon [name]="soundEnabled() ? 'iconoirSoundHigh' : 'iconoirSoundOff'"></ng-icon>
               </button>
+            }
+            @if (wideScreen() && chatService.fabHidden()) {
+              <button class="hbtn" (click)="chatService.setFabHidden(false)" aria-label="Hiện nút chat">Chat{{ chatService.unreadCount() ? ' · ' + chatService.unreadCount() : '' }}</button>
             }
             <button class="hbtn book" [class.has-due]="hasDue()" (click)="openReportDialog()" title="Báo cáo thống kê">Sổ</button>
           </header>
@@ -466,7 +467,7 @@ import { ChatFloatsComponent } from './components/chat-floats/chat-floats.compon
           </div>
 
           <!-- Desktop Sidebar (Controls + Ready + Player List) -->
-          <div class="desktop-sidebar" [class.expanded]="sidebarExpanded()">
+          <div class="desktop-sidebar">
             @if (isOwner()) {
               <div class="inline-controls">
                 <app-game-controls
@@ -504,9 +505,6 @@ import { ChatFloatsComponent } from './components/chat-floats/chat-floats.compon
                   }
                 </div>
               }
-              <button class="sidebar-expand-toggle" (click)="sidebarExpanded.set(!sidebarExpanded())" [title]="sidebarExpanded() ? 'Thu nhỏ' : 'Mở rộng'">
-                <ng-icon [name]="sidebarExpanded() ? 'iconoirCollapse' : 'iconoirExpand'"></ng-icon>
-              </button>
               <app-player-list
                 [players]="playersWithSheetCounts()"
                 [ownerId]="room()?.ownerId ?? null"
@@ -515,6 +513,7 @@ import { ChatFloatsComponent } from './components/chat-floats/chat-floats.compon
                 [nearWinPlayers]="nearWinPlayers()"
                 [kinhClaimantIds]="kinhClaimantUserIds()"
                 [roomStatus]="gameStatus() === 'preparing' ? 'waiting' : 'playing'"
+                [showChat]="false"
                 (playerClick)="openPlayerProfile($event)">
               </app-player-list>
             </div>
@@ -538,9 +537,18 @@ import { ChatFloatsComponent } from './components/chat-floats/chat-floats.compon
           </app-chat-floats>
         }
 
+        @if (wideScreen() && room(); as r) {
+          <app-chat-fab
+            [roomCode]="r.roomCode"
+            [myId]="currentUserId()"
+            [blocked]="!!winnerInfo()"
+            [layoutKey]="gameStatus() + ':' + mySheets().length + ':' + isOwner()">
+          </app-chat-fab>
+        }
+
         <!-- Mobile Bottom Bar -->
         <div class="mobile-bottom-bar">
-          <button class="bar-btn" (click)="openPlayerTab('chat')">
+          <button class="bar-btn bar-chat" (click)="openPlayerTab('chat')">
             <span class="bar-ico">
               <ng-icon name="iconoirChatBubble"></ng-icon>
               @if (chatService.hasUnread()) {
@@ -597,6 +605,7 @@ import { ChatFloatsComponent } from './components/chat-floats/chat-floats.compon
               [kinhClaimantIds]="kinhClaimantUserIds()"
               [roomStatus]="gameStatus() === 'preparing' ? 'waiting' : 'playing'"
               [isSheetOpen]="showPlayerSheet()"
+              [showChat]="!wideScreen()"
               (playerClick)="openPlayerProfile($event)">
             </app-player-list>
           </div>
@@ -923,6 +932,8 @@ import { ChatFloatsComponent } from './components/chat-floats/chat-floats.compon
     .room-code { display: none; position: relative; min-height: 44px; padding: 0 8px; color: var(--gold-soft); font-size: 18px; letter-spacing: 2px; }
     .copied-tooltip { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); background: var(--green); color: var(--card); padding: 2px 8px; border-radius: 6px; font: 600 12px var(--font-body); letter-spacing: 0; white-space: nowrap; }
     .price { font-size: 11px; line-height: 1.25; text-align: right; max-width: 88px; }
+    /* A small phone has no room for both the price and the prize */
+    @media (max-width: 767px) { .price.with-prize { display: none; } }
     .count { text-align: center; line-height: 1.1; }
     .count small { display: block; font-size: 11px; }
     .pill { flex-shrink: 0; display: inline-block; background: var(--gold); color: var(--ink); border-radius: 12px; padding: 3px 10px; font-size: 16px; white-space: nowrap; }
@@ -944,7 +955,8 @@ import { ChatFloatsComponent } from './components/chat-floats/chat-floats.compon
     .ava { position: relative; flex-shrink: 0; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 14px; }
     .ava img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
     .who { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left; }
-    .who strong, .who small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .who small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .who strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.3; }
     .who strong { font-size: 14px; }
     .who small { font-size: 12px; font-weight: 400; color: var(--muted); }
 
@@ -1107,6 +1119,12 @@ import { ChatFloatsComponent } from './components/chat-floats/chat-floats.compon
       .people-strip { margin: -12px -12px 0; justify-content: center; }
       .lobby-col { display: grid; grid-template-columns: 260px minmax(0, 1fr); align-items: start; }
       .bar-btn { flex-direction: row; gap: 8px; font-size: 14px; flex-basis: 110px; background: var(--paper); }
+      .bar-chat { display: none; }
+    }
+
+    /* A lane on each side of the sheets for the chat button */
+    @media (min-width: 768px) and (max-width: 1023px) {
+      .sheets-grid { padding: 0 64px; }
     }
 
     @media (min-width: 1024px) {
@@ -1129,11 +1147,9 @@ import { ChatFloatsComponent } from './components/chat-floats/chat-floats.compon
       .desktop-sidebar { display: flex; flex-direction: column; gap: 10px; position: sticky; top: calc(72px + env(safe-area-inset-top, 0px)); height: calc(100dvh - 84px - env(safe-area-inset-top, 0px)); }
       .inline-controls { flex-shrink: 0; max-height: 55%; overflow-y: auto; }
       .desktop-player-list { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-card); }
-      .waiting-pills { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 48px 8px 8px; max-height: 104px; overflow-y: auto; border-bottom: 1px solid var(--line); }
+      .waiting-pills { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; max-height: 104px; overflow-y: auto; border-bottom: 1px solid var(--line); }
       .waiting-pills button { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 22px; font-size: 12px; }
-      .sidebar-expand-toggle { position: absolute; top: 0; right: 0; z-index: 10; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 16px; }
       .desktop-player-list app-player-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-      .desktop-sidebar.expanded .inline-controls, .desktop-sidebar.expanded .ready-btn { display: none; }
     }
 
     @media (min-width: 1280px) {
@@ -1274,7 +1290,14 @@ export class RoomComponent implements OnInit, OnDestroy {
   showControlsSheet = signal(false);
 
   // Sidebar expanded state (desktop/tablet)
-  sidebarExpanded = signal(false);
+  /** Tablet and desktop: chat lives in a floating window instead of a tab. */
+  private wideQuery = window.matchMedia('(min-width: 768px)');
+  wideScreen = signal(this.wideQuery.matches);
+  private stopWatchingWidth = (() => {
+    const onChange = () => this.wideScreen.set(this.wideQuery.matches);
+    this.wideQuery.addEventListener('change', onChange);
+    inject(DestroyRef).onDestroy(() => this.wideQuery.removeEventListener('change', onChange));
+  })();
 
   showWaitingList = signal(false);
   /** False from a disconnect until the server has answered with room:joined again. */

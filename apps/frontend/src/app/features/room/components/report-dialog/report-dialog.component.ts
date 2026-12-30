@@ -267,7 +267,7 @@ const AVATAR_COLORS = ['#6a4c93', '#1f5d3a', '#1f4e79', '#c75a12', '#9e1b16'];
     }
     .av.small { width: 30px; height: 30px; font-size: 11px; }
     .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-    .name { font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .name { font-weight: 700; font-size: 14px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
     .sub { font-size: 11px; color: var(--muted); }
     .amount { font-size: 21px; white-space: nowrap; }
     .plus { color: var(--green); }

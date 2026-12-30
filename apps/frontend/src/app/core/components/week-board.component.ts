@@ -99,7 +99,7 @@ const PLACE_COLORS = ['#c75a12', '#1f5d3a', '#6b2e7a'];
     .ava img { width: 100%; height: 100%; object-fit: cover; }
     .p0 .ava { width: 84px; height: 84px; font-size: 28px; border: 4px solid var(--gold); box-shadow: 0 0 0 4px rgba(242, 183, 5, .3), 0 6px 16px rgba(0, 0, 0, .35); }
     .crown { position: relative; z-index: 1; width: 52px; margin-bottom: -8px; animation: bob 1.8s ease-in-out infinite; }
-    .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: 14px; }
+    .name { max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.25; font-weight: 700; font-size: 14px; }
     .p0 .name { font-family: var(--font-title, 'Alfa Slab One', serif); font-weight: 400; font-size: 19px; }
     .tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; opacity: .85; }
     .p0 .tag { max-width: none; padding: 2px 8px; border-radius: 12px; background: var(--gold); color: var(--ink); font-weight: 700; opacity: 1; }
@@ -120,6 +120,15 @@ const PLACE_COLORS = ['#c75a12', '#1f5d3a', '#6b2e7a'];
     .who small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
     .val { font-size: 20px; color: var(--green); }
     .val.minus { color: var(--red); }
+    /* Small phones: the amounts must stay inside their own step */
+    @media (max-width: 400px) {
+      h2 { font-size: clamp(20px, 6.4vw, 26px); }
+      .p0 .name { font-size: 16px; }
+      .p0 .net { font-size: clamp(20px, 6.6vw, 30px); }
+      .net { font-size: clamp(15px, 4.6vw, 20px); }
+      .me { gap: 8px; padding: 10px 8px; }
+      .me .ava { display: none; }
+    }
     @keyframes spin { to { transform: rotate(360deg); } }
     @keyframes swing { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
     @keyframes bob { 50% { transform: translateY(-5px) rotate(-4deg); } }
