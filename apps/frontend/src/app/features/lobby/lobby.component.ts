@@ -312,7 +312,7 @@ interface Room {
       grid-template-areas: 'brand user' 'join join';
       gap: 12px;
       align-items: center;
-      padding: 14px 16px 18px;
+      padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 18px;
       background: var(--red);
       color: var(--card);
     }
@@ -439,7 +439,7 @@ interface Room {
       .lobby-header {
         grid-template-columns: minmax(0, 1fr) minmax(0, 250px) auto;
         grid-template-areas: 'brand join user';
-        padding: 3px 14px;
+        padding: calc(3px + env(safe-area-inset-top, 0px)) 14px 3px;
       }
       .brand h1 { font-size: 20px; }
       .flower { width: 26px; height: 26px; }

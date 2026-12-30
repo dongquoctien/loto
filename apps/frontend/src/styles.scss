@@ -38,7 +38,8 @@ body {
   color: var(--ink);
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  /* Top and bottom belong to the headers and bottom bars, so their colour reaches the screen edge */
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 
 /* ===== Form Elements Global Reset =====
@@ -261,6 +262,8 @@ a:hover {
 
 /* ===== Shared pieces of the theme ===== */
 .t-header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--red); color: var(--card); }
+/* Phones: the full-screen header runs under the notch */
+@media (max-width: 767px) { .t-header { padding-top: calc(10px + env(safe-area-inset-top, 0px)); } }
 .t-title { font-family: var(--font-head); font-weight: 400; }
 .t-num { font-family: var(--font-num); font-weight: 700; font-variant-numeric: tabular-nums; }
 .t-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-card); }

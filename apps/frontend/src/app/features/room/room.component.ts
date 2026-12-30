@@ -670,7 +670,7 @@ interface SheetInfo {
       }
 
       <!-- Someone is waiting: loud, short, and never blocks taps -->
-      @if (nearWinToasts().at(-1); as toast) {
+      @if (nearWinToasts()[0]; as toast) {
         @for (id of [toast.id]; track id) {
           <div class="wait-dim" aria-hidden="true">
             <svg viewBox="-50 -50 100 100" preserveAspectRatio="xMidYMid slice">
@@ -867,7 +867,7 @@ interface SheetInfo {
     .audio-suspended-banner { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(88px + env(safe-area-inset-bottom, 0px)); z-index: 270; width: max-content; min-height: 44px; padding: 0 20px; display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--gold); color: var(--ink); border-radius: 22px; box-shadow: 0 6px 18px rgba(42, 26, 18, 0.3); font-size: 14px; }
 
     .sticky-top { position: sticky; top: 0; z-index: 100; }
-    .room-header { display: flex; align-items: center; gap: 6px; height: 60px; padding: 0 8px; background: var(--red); color: var(--card); }
+    .room-header { display: flex; align-items: center; gap: 6px; height: calc(60px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 8px 0; background: var(--red); color: var(--card); }
     .room-header h2 { font-size: 18px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; }
     .spacer { flex: 1; }
     .hbtn { flex-shrink: 0; min-width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--card); font-size: 20px; border-radius: 10px; }
@@ -902,7 +902,7 @@ interface SheetInfo {
     .chip-name { max-width: 100%; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .badge { position: absolute; top: -5px; right: -9px; background: var(--gold); color: var(--ink); border: 2px solid var(--card); border-radius: 10px; padding: 0 5px; font-size: 14px; line-height: 16px; }
 
-    .stage-col.pinned { position: sticky; top: 60px; z-index: 90; background: var(--paper); padding: 4px 0; }
+    .stage-col.pinned { position: sticky; top: calc(60px + env(safe-area-inset-top, 0px)); z-index: 90; background: var(--paper); padding: 4px 0; }
     .stage-controls { margin-top: 10px; }
 
     .lobby-col { display: flex; flex-direction: column; gap: 10px; }
@@ -955,9 +955,9 @@ interface SheetInfo {
     .auto-state { font-size: 11px; color: var(--muted); white-space: nowrap; }
     .invite-price { font-size: 13px; color: var(--muted); }
 
-    .peek-bar { position: fixed; left: 8px; right: 8px; top: 68px; z-index: 1900; min-height: 48px; padding: 6px 12px; border-radius: 14px; background: var(--red); color: var(--gold); border: 2px solid var(--gold); font-weight: 700; font-size: 13px; }
+    .peek-bar { position: fixed; left: 8px; right: 8px; top: calc(68px + env(safe-area-inset-top, 0px)); z-index: 1900; min-height: 48px; padding: 6px 12px; border-radius: 14px; background: var(--red); color: var(--gold); border: 2px solid var(--gold); font-weight: 700; font-size: 13px; }
     .owner-kinh { display: block; padding: 0 0 8px; }
-    .pay-stack { position: fixed; left: 8px; right: 8px; top: 8px; z-index: 2100; max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+    .pay-stack { position: fixed; left: 8px; right: 8px; top: calc(8px + env(safe-area-inset-top, 0px)); z-index: 2100; max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
     .pay-stack > * { pointer-events: auto; }
     .pay-notice {
       position: relative; overflow: hidden; flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 8px 6px 10px 8px;
@@ -1021,7 +1021,7 @@ interface SheetInfo {
     .bar-kinh app-kinh-button { display: block; }
     .bar-kinh ::ng-deep .win-detected-info, .bar-kinh ::ng-deep .no-win-hint { display: none; }
 
-    .room-container.has-bar { padding-bottom: 88px; }
+    .room-container.has-bar { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
     .inline-kinh, .desktop-sidebar { display: none; }
 
     @media (max-width: 767px) {
@@ -1033,7 +1033,7 @@ interface SheetInfo {
 
     @media (min-width: 768px) {
       .invite-price { display: none; }
-      .room-header { gap: 10px; padding: 0 16px; }
+      .room-header { gap: 10px; padding: env(safe-area-inset-top, 0px) 16px 0; }
       .room-header h2 { font-size: 22px; }
       .room-code, .btn-text { display: inline-block; }
       .prize { display: inline-block; }
@@ -1052,7 +1052,7 @@ interface SheetInfo {
       .side-col { grid-column: 1; grid-row: 1; }
       .lobby-col { display: flex; }
       .lobby-col .roster { display: none; }
-      .stage-col.pinned { top: 72px; padding: 0; max-height: calc(100dvh - 84px); overflow-y: auto; }
+      .stage-col.pinned { top: calc(72px + env(safe-area-inset-top, 0px)); padding: 0; max-height: calc(100dvh - 84px - env(safe-area-inset-top, 0px)); overflow-y: auto; }
       .room-body.has-side.full-stage { grid-template-columns: minmax(0, 1fr) 264px; }
       .full-stage .side-col, .full-stage .game-area { grid-column: 1; }
       .full-stage .desktop-sidebar { grid-column: 2; grid-row: 1 / span 2; }
@@ -1063,7 +1063,7 @@ interface SheetInfo {
       .app-toast { bottom: 24px; }
       .audio-suspended-banner { bottom: 24px; }
       .inline-kinh { display: block; position: sticky; bottom: 0; z-index: 245; width: 100%; max-width: 340px; margin: 0 auto; padding: 4px 0 8px; background: var(--paper); --kinh-h: 64px; --kinh-fs: 32px; }
-      .desktop-sidebar { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 72px; height: calc(100dvh - 84px); }
+      .desktop-sidebar { display: flex; flex-direction: column; gap: 10px; position: sticky; top: calc(72px + env(safe-area-inset-top, 0px)); height: calc(100dvh - 84px - env(safe-area-inset-top, 0px)); }
       .inline-controls { flex-shrink: 0; max-height: 55%; overflow-y: auto; }
       .desktop-player-list { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-card); }
       .waiting-pills { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 48px 8px 8px; max-height: 104px; overflow-y: auto; border-bottom: 1px solid var(--line); }
@@ -1091,13 +1091,13 @@ interface SheetInfo {
 
     /* Short phone (360x640): keep all three tickets of a sheet on screen while playing */
     @media (max-width: 767px) and (max-height: 700px) {
-      .room-header.playing { height: 48px; }
+      .room-header.playing { height: calc(48px + env(safe-area-inset-top, 0px)); }
       .room-body:has(.stage-col) { gap: 6px; padding: 6px; }
       .room-body:has(.stage-col) .game-area { gap: 6px; }
       .people-strip { margin: -6px -6px 0; padding: 6px 8px 4px; }
       .chip-name { display: none; }
       .chip .ava { width: 32px; height: 32px; font-size: 12px; }
-      .stage-col.pinned { top: 48px; padding: 0; }
+      .stage-col.pinned { top: calc(48px + env(safe-area-inset-top, 0px)); padding: 0; }
       .stage-col ::ng-deep .now { padding: 6px; gap: 6px; }
       .room-body:not(.full-stage) .stage-col ::ng-deep .ball { width: 48px; height: 48px; font-size: 28px; }
       .stage-col ::ng-deep .reading { font-size: 15px; }
@@ -1259,7 +1259,32 @@ export class RoomComponent implements OnInit, OnDestroy {
   nearWinPlayers = signal<Map<number, number>>(new Map());
   nearWinToasts = signal<{ id: number; userId: number; displayName: string; avatarUrl: string | null; nearWinCount: number }[]>([]);
   private nearWinToastId = 0;
-  private announcedWaiting = new Set<number>();
+  private nearWinTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Popups play one after another, two seconds each, so none hides another. */
+  private queueNearWin(toast: ReturnType<typeof this.nearWinToasts>[number]) {
+    this.nearWinToasts.update(([shown, ...waiting]) => {
+      if (!shown) return [toast];
+      // One pending popup per player, and never a long backlog behind the game
+      return [shown, ...[...waiting.filter((t) => t.userId !== toast.userId), toast].slice(-3)];
+    });
+    this.playNearWin();
+  }
+
+  private clearNearWins() {
+    if (this.nearWinTimer) clearTimeout(this.nearWinTimer);
+    this.nearWinTimer = null;
+    this.nearWinToasts.set([]);
+  }
+
+  private playNearWin() {
+    if (this.nearWinTimer || !this.nearWinToasts().length) return;
+    this.nearWinTimer = setTimeout(() => {
+      this.nearWinTimer = null;
+      this.nearWinToasts.update((arr) => arr.slice(1));
+      this.playNearWin();
+    }, 2000);
+  }
 
   // Kinh / Winner state (multi-claim)
   kinhClaimantUserIds = signal<number[]>([]);
@@ -1720,7 +1745,6 @@ export class RoomComponent implements OnInit, OnDestroy {
             .filter(([, count]) => count > 0),
         );
         this.nearWinPlayers.set(nearWins);
-        this.announcedWaiting = new Set(nearWins.keys());
 
         // Clear stale kinh/challenge state on (re)join
         this.kinhClaimantUserIds.set([]);
@@ -1869,8 +1893,7 @@ export class RoomComponent implements OnInit, OnDestroy {
         this.lastCalledNumber.set(null);
         this.markedCells.set(new Set());
         this.nearWinPlayers.set(new Map());
-        this.announcedWaiting.clear();
-        this.nearWinToasts.set([]);
+        this.clearNearWins();
         this.kinhClaimantUserIds.set([]);
         this.kinhClaims.set([]);
         this.verifyClaims.set([]);
@@ -2068,7 +2091,7 @@ export class RoomComponent implements OnInit, OnDestroy {
 
     // Player near-win (đang đợi KINH)
     this.socketService
-      .on<{ userId: number; displayName: string; avatarUrl: string | null; nearWinCount: number }>('player:near-win')
+      .on<{ userId: number; displayName: string; avatarUrl: string | null; nearWinCount: number; newLine?: boolean }>('player:near-win')
       .pipe(takeUntil(this.destroy$))
       .subscribe((data) => {
         const newCount = data.nearWinCount;
@@ -2081,16 +2104,12 @@ export class RoomComponent implements OnInit, OnDestroy {
           return newMap;
         });
 
-        // Announce only the first time a player starts waiting in a round; later changes
-        // just update the badge, otherwise a full room would interrupt play constantly.
-        if (newCount > 0 && !this.announcedWaiting.has(data.userId)) {
-          this.announcedWaiting.add(data.userId);
+        // Every line that newly starts waiting is announced, the same player's next one too
+        if (newCount > 0 && data.newLine) {
           this.audioService.play('near-win');
           // My own waiting banner already says it, so no full-screen alert over my sheet.
           if (data.userId === this.currentUserId() && this.waitingNumbers().length > 0) return;
-          const toastId = ++this.nearWinToastId;
-          this.nearWinToasts.update((arr) => [...arr, { id: toastId, userId: data.userId, displayName: data.displayName, avatarUrl: data.avatarUrl, nearWinCount: newCount }]);
-          setTimeout(() => this.nearWinToasts.update((arr) => arr.filter((t) => t.id !== toastId)), 2000);
+          this.queueNearWin({ id: ++this.nearWinToastId, userId: data.userId, displayName: data.displayName, avatarUrl: data.avatarUrl, nearWinCount: newCount });
         }
       });
 
@@ -2106,8 +2125,7 @@ export class RoomComponent implements OnInit, OnDestroy {
         this.isPenalized.set(false);
         this.penalizedPlayersSet.set(new Set());
         this.nearWinPlayers.set(new Map());
-        this.announcedWaiting.clear();
-        this.nearWinToasts.set([]);
+        this.clearNearWins();
         this.winnerInfo.set(null);
         this.paymentAmount.set(null);
         this.markedCells.set(new Set());
