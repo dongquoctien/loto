@@ -238,9 +238,12 @@ export class ReportService {
     const { ranked, games } = await this.standings({ since });
     const top = ranked.filter(([, t]) => t.net > 0).slice(0, 3);
     const mine = ranked.findIndex(([id]) => id === userId);
-    const rows = await this.toRows(mine < 0 ? top : [...top, ranked[mine]]);
+    // Winners sort first, so the podium is a prefix of the ranking and the list simply carries on
+    const shown = ranked.slice(0, 10);
+    const rows = await this.toRows(mine < 0 ? shown : [...shown, ranked[mine]]);
     return {
       top: rows.slice(0, top.length),
+      rest: rows.slice(top.length, shown.length).map((row, i) => ({ ...row, rank: top.length + i + 1 })),
       games,
       players: ranked.length,
       daysLeft,

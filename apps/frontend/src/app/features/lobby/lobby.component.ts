@@ -116,8 +116,7 @@ import { WeekBoardComponent } from '../../core/components/week-board.component';
           @if (showBoard()) {
             <div class="t-overlay board-overlay" (click)="showBoard.set(false)">
               <div class="board-pop" role="dialog" aria-modal="true" aria-label="Bảng vàng tuần này" (click)="$event.stopPropagation()">
-                <app-week-board [data]="data"></app-week-board>
-                <button type="button" class="t-btn gold" (click)="showBoard.set(false)">Đóng</button>
+                <app-week-board [data]="data" [closable]="true" (closed)="showBoard.set(false)"></app-week-board>
               </div>
             </div>
           }
@@ -146,12 +145,11 @@ import { WeekBoardComponent } from '../../core/components/week-board.component';
                 (click)="joinByCode(room.roomCode)"
                 (keydown.enter)="joinByCode(room.roomCode)"
               >
-                <span class="players t-num" [attr.aria-label]="(room.players?.length || 0) + ' người'">
-                  {{ room.players?.length || 0 }}
+                <span class="players" [attr.aria-label]="(room.players?.length || 0) + ' người'">
+                  <b class="t-num">{{ room.players?.length || 0 }}</b><small>người</small>
                 </span>
                 <div class="room-info">
                   <div class="room-name">
-                    <span class="name">{{ room.name }}</span>
                     @if (room.password) {
                       <ng-icon name="iconoirLock" class="badge-icon" title="Phòng có mật khẩu" aria-label="Phòng có mật khẩu"></ng-icon>
                     }
@@ -162,22 +160,28 @@ import { WeekBoardComponent } from '../../core/components/week-board.component';
                         <circle cx="17" cy="15" r="3"/>
                       </svg>
                     }
+                    <span class="name">{{ room.name }}</span>
                   </div>
-                  <div class="room-line">{{ room.owner?.displayName || room.owner?.username }} làm chủ · mã {{ room.roomCode }}</div>
-                  <div class="room-line">
-                    {{ formatMoney(room.pricePerSheet) }} ·
+                  <div class="room-line">{{ room.owner?.displayName || room.owner?.username }} · {{ room.roomCode }}</div>
+                  <span class="call">
                     @if (room.callMode === 'auto') {
-                      kêu {{ room.autoCallInterval }} giây · giọng {{ getVoiceLabel(room.callVoice) }}
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                      <span>Kêu {{ room.autoCallInterval }} giây · {{ getVoiceLabel(room.callVoice) }}</span>
                     } @else {
-                      chủ phòng tự kêu
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11V5a2 2 0 0 1 4 0v6m0-2a2 2 0 0 1 4 0v3m0-1a2 2 0 0 1 3 0v3a7 7 0 0 1-12 5l-4-6a2 2 0 0 1 3-2l2 2"/></svg>
+                      <span>Chủ phòng tự kêu</span>
                     }
-                    · Kinh {{ getWinRules(room).toLowerCase() }}
-                    @if (room.allowHandsFree) {
-                      <span class="tag-hf">Rảnh tay</span>
+                    @if (room.winVertical || room.winDiagonal) {
+                      <span>· Kinh {{ getWinRules(room).toLowerCase() }}</span>
                     }
-                  </div>
+                  </span>
                 </div>
-                <span class="enter wide-only">Vào</span>
+                <div class="price">
+                  <b class="t-num">{{ formatMoney(room.pricePerSheet) }}</b>
+                  @if (room.allowHandsFree) {
+                    <span class="tag-hf">Rảnh tay</span>
+                  }
+                </div>
               </div>
             }
           </div>
@@ -384,25 +388,23 @@ import { WeekBoardComponent } from '../../core/components/week-board.component';
     }
 
     .room-list { display: flex; flex-direction: column; gap: 10px; }
-    .room-card { display: flex; align-items: center; gap: 12px; padding: 14px; cursor: pointer; }
+    .room-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; }
     .room-card:hover, .room-card:focus-visible { border-color: var(--red); }
-    .players {
-      display: flex; align-items: center; justify-content: center;
-      width: 52px; height: 52px; flex-shrink: 0; border-radius: 50%;
-      background: var(--red); color: var(--gold); font-size: 24px;
-    }
+    .players { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 44px; height: 44px; flex-shrink: 0; border-radius: 50%; background: var(--red); color: var(--gold); line-height: 1; }
+    .players b { font-size: 19px; }
+    .players small { font-size: 9px; }
     .room-info { flex: 1; min-width: 0; }
     .room-name { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 16px; }
     .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .badge-icon { flex-shrink: 0; font-size: 15px; }
     .music-badge { width: 15px; height: 15px; flex-shrink: 0; }
-    .room-line { font-size: 13px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
-    .tag-hf { display: inline-block; padding: 0 7px; border-radius: 8px; background: var(--green); color: var(--card); font-size: 11px; }
-    .enter {
-      align-items: center; justify-content: center; flex-shrink: 0;
-      min-width: 72px; height: 44px; border-radius: 22px;
-      background: var(--red); color: var(--gold); font-weight: 700;
-    }
+    .room-line { font-size: 12px; line-height: 1.4; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .price { flex-shrink: 0; text-align: right; line-height: 1.15; }
+    .price b { display: block; font-size: 18px; color: var(--red); }
+    .call { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+    .call span { overflow: hidden; text-overflow: ellipsis; }
+    .call svg { width: 15px; height: 15px; flex-shrink: 0; fill: none; stroke: var(--red); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .tag-hf { display: inline-block; margin-top: 4px; padding: 2px 9px; border-radius: 10px; background: var(--green); color: var(--card); font-size: 11px; font-weight: 700; }
 
     .empty {
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
@@ -472,7 +474,6 @@ import { WeekBoardComponent } from '../../core/components/week-board.component';
       .content { max-width: 720px; margin: 0 auto; padding: 24px; }
       .rooms-head h2 { font-size: 22px; }
       .open-btn { min-height: 44px; font-family: var(--font-body); font-weight: 700; font-size: 14px; }
-      .players { width: 44px; height: 44px; background: var(--paper); color: var(--red); font-size: 20px; }
       .empty { min-height: 65dvh; }
       .empty img { width: 180px; height: 180px; }
       .decor { position: fixed; right: 20px; bottom: 16px; width: 130px; pointer-events: none; }
@@ -481,10 +482,14 @@ import { WeekBoardComponent } from '../../core/components/week-board.component';
       .expand-btn { color: var(--muted); }
     }
     .board-overlay { z-index: 2200; }
-    .board-pop { width: 100%; max-width: 420px; max-height: 94dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-    .board-pop .t-btn { flex-shrink: 0; }
+    .board-pop { align-self: center; width: 100%; max-width: 480px; max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px)); display: flex; flex-direction: column; }
     @media (min-width: 768px) {
       .board { display: block !important; width: 100%; margin-bottom: 20px; }
+    }
+    /* Tablet held upright: one column, and the rooms come before the long board */
+    @media (min-width: 768px) and (max-width: 1023px) {
+      .content.has-board { display: grid; grid-template-columns: minmax(0, 1fr); }
+      .has-board .board { order: 1; margin: 16px auto 0; max-width: 640px; }
     }
     @media (min-width: 1024px) {
       .content.has-board { max-width: 1040px; display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 24px; align-items: start; }
