@@ -10,14 +10,14 @@ export function leaderTitle(row: LeaderboardRow, index: number): string {
 
 const money = (value: number) => `+${value.toLocaleString('vi-VN')}đ`;
 
-/** Who is ahead: this week everywhere, or since the start in one room. */
+/** Who is ahead in one room since it opened. */
 @Component({
   selector: 'app-leaderboard-dialog',
   standalone: true,
   template: `
     <div class="t-overlay" (click)="closed.emit()">
       <div class="t-dialog board" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
-        <h3 class="t-title">{{ roomCode() ? 'Tổng kết buổi chơi' : 'Bảng vàng tuần này' }}</h3>
+        <h3 class="t-title">Tổng kết buổi chơi</h3>
         <img src="/stickers/tet/phat-tai.svg" alt="" />
         @if (rows(); as list) {
           @for (row of list; track row.userId; let i = $index) {
@@ -29,7 +29,7 @@ const money = (value: number) => `+${value.toLocaleString('vi-VN')}đ`;
           } @empty {
             <p>Chưa ai lời. Chơi thêm ván nữa nào!</p>
           }
-          @if (roomCode() && list.length > 0) {
+          @if (list.length > 0) {
             <button type="button" class="t-btn" (click)="share(list)">Gửi vào chat</button>
           }
         } @else {
@@ -55,7 +55,7 @@ const money = (value: number) => `+${value.toLocaleString('vi-VN')}đ`;
 export class LeaderboardDialogComponent implements OnInit {
   private http = inject(HttpClient);
 
-  roomCode = input<string | null>(null);
+  roomCode = input.required<string>();
   closed = output<void>();
   send = output<string>();
 
@@ -66,9 +66,7 @@ export class LeaderboardDialogComponent implements OnInit {
   readonly amount = money;
 
   ngOnInit() {
-    const code = this.roomCode();
-    const url = code ? `${environment.apiUrl}/rooms/${code}/report/leaderboard` : `${environment.apiUrl}/leaderboard/week`;
-    this.http.get<LeaderboardRow[]>(url).subscribe({
+    this.http.get<LeaderboardRow[]>(`${environment.apiUrl}/rooms/${this.roomCode()}/report/leaderboard`).subscribe({
       next: (rows) => this.rows.set(rows),
       error: () => this.failed.set(true),
     });

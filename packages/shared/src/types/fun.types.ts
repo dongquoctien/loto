@@ -54,3 +54,14 @@ export interface LeaderboardRow extends FunPlayer {
   wins: number;
   games: number;
 }
+
+/** This week's board: the three ahead, how big the week is, and where the viewer stands. */
+export interface WeekBoard {
+  top: LeaderboardRow[];
+  games: number;
+  players: number;
+  /** Full days left after today; 0 on the last day */
+  daysLeft: number;
+  /** Null when the viewer has not played this week */
+  me: (LeaderboardRow & { rank: number }) | null;
+}

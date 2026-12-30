@@ -13,7 +13,7 @@ import {
   RoomReportPlayer,
   SettlementPayment,
   SettlementStatus,
-  LeaderboardRow,
+  LeaderboardRow, WeekBoard,
 } from '@loto/shared';
 import { In, MoreThanOrEqual } from 'typeorm';
 import { SettlementPaymentEntity } from './entities/settlement-payment.entity';
@@ -227,8 +227,29 @@ export class ReportService {
     return { sessionId: session.id, winnerId: result.winnerId, playerIds };
   }
 
-  /** Who is ahead, best first: one room's whole history, or everything since Monday (Vietnam time). */
-  async getLeaderboard(filter: { roomId: number } | { since: Date }): Promise<LeaderboardRow[]> {
+  /** Who is ahead in one room since it opened, best first. */
+  async getLeaderboard(roomId: number): Promise<LeaderboardRow[]> {
+    const { ranked } = await this.standings({ roomId });
+    return this.toRows(ranked.filter(([, t]) => t.net > 0).slice(0, 3));
+  }
+
+  /** Everything since `since`: the three ahead, the size of the week and the viewer's place. */
+  async getWeekBoard(userId: number, since: Date, daysLeft: number): Promise<WeekBoard> {
+    const { ranked, games } = await this.standings({ since });
+    const top = ranked.filter(([, t]) => t.net > 0).slice(0, 3);
+    const mine = ranked.findIndex(([id]) => id === userId);
+    const rows = await this.toRows(mine < 0 ? top : [...top, ranked[mine]]);
+    return {
+      top: rows.slice(0, top.length),
+      games,
+      players: ranked.length,
+      daysLeft,
+      me: mine < 0 ? null : { ...rows[rows.length - 1], rank: mine + 1 },
+    };
+  }
+
+  /** Net money, wins and rounds of everyone in the finished rounds that match, best first. */
+  private async standings(filter: { roomId: number } | { since: Date }) {
     const sessions = await this.sessionRepo.find({
       where: 'roomId' in filter
         ? { roomId: filter.roomId, status: 'finished' }
@@ -237,9 +258,11 @@ export class ReportService {
     });
 
     const totals = new Map<number, { net: number; wins: number; games: number }>();
+    let games = 0;
     for (const session of sessions) {
       const result = session.gameResults[0];
       if (!result) continue;
+      games++;
       const price = session.pricePerSheet ?? session.room?.pricePerSheet ?? 10000;
       const sheets = session.purchasedSheets;
       for (const userId of new Set(sheets.map((s) => s.userId))) {
@@ -255,9 +278,13 @@ export class ReportService {
       }
     }
 
-    const top = [...totals].filter(([, t]) => t.net > 0).sort(([, a], [, b]) => b.net - a.net).slice(0, 3);
-    const users = top.length ? await this.userRepo.findBy({ id: In(top.map(([id]) => id)) }) : [];
-    return top.map(([userId, total]) => {
+    const ranked = [...totals].sort(([, a], [, b]) => b.net - a.net || b.wins - a.wins);
+    return { ranked, games };
+  }
+
+  private async toRows(entries: [number, { net: number; wins: number; games: number }][]): Promise<LeaderboardRow[]> {
+    const users = entries.length ? await this.userRepo.findBy({ id: In(entries.map(([id]) => id)) }) : [];
+    return entries.map(([userId, total]) => {
       const user = users.find((u) => u.id === userId);
       return { userId, name: user?.displayName || user?.username || `User ${userId}`, avatarUrl: user?.avatarUrl ?? null, ...total };
     });

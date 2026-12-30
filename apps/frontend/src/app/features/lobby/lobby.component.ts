@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, signal, inject, computed } from '@angular/core';
+import { Component, OnInit, OnDestroy, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
@@ -35,13 +35,13 @@ interface Room {
   players: unknown[];
   password: string | null;
 }
-import { LeaderboardRow } from '@loto/shared';
-import { LeaderboardDialogComponent, leaderTitle } from '../../core/components/leaderboard-dialog.component';
+import { WeekBoard } from '@loto/shared';
+import { WeekBoardComponent } from '../../core/components/week-board.component';
 
 @Component({
   selector: 'app-lobby',
   standalone: true,
-  imports: [CommonModule, FormsModule, ProfileComponent, NgIcon, LeaderboardDialogComponent],
+  imports: [CommonModule, FormsModule, ProfileComponent, NgIcon, WeekBoardComponent],
   viewProviders: [
     provideIcons({
       iconoirLock,
@@ -101,33 +101,27 @@ import { LeaderboardDialogComponent, leaderTitle } from '../../core/components/l
         </div>
       </header>
 
-      <main class="content" [class.has-board]="leader()">
-        @if (leader(); as top) {
+      <main class="content" [class.has-board]="week()">
+        @if (week(); as data) {
           <button type="button" class="leader phone-only" (click)="showBoard.set(true)">
-            <span class="leader-ava">{{ top.name.charAt(0).toUpperCase() }}</span>
-            <span class="leader-who"><strong class="t-title">Bảng vàng tuần này</strong><small>{{ top.name }} · Thần Tài</small></span>
-            <b class="t-num">+{{ top.net.toLocaleString('vi-VN') }}đ</b>
-          </button>
-        }
-        @if (showBoard()) {
-          <app-leaderboard-dialog (closed)="showBoard.set(false)"></app-leaderboard-dialog>
-        }
-        @if (leader(); as top) {
-          <aside class="board wide-only" aria-label="Bảng vàng tuần này">
-            <h2 class="t-title">Bảng vàng tuần này</h2>
-            <span class="board-ava">@if (top.avatarUrl) { <img [src]="top.avatarUrl" alt="" /> } @else { {{ top.name.charAt(0).toUpperCase() }} }</span>
-            <strong class="t-title board-name">{{ top.name }}</strong>
-            <span class="board-title">{{ leaderTitle(top, 0) }}</span>
-            <b class="t-num board-net">+{{ top.net.toLocaleString('vi-VN') }}đ</b>
-            @for (row of runnersUp(); track row.userId; let i = $index) {
-              <div class="board-row">
-                <b class="t-num rank">{{ i + 2 }}</b>
-                <span class="mini" [class.third]="i === 1">@if (row.avatarUrl) { <img [src]="row.avatarUrl" alt="" /> } @else { {{ row.name.charAt(0).toUpperCase() }} }</span>
-                <span class="board-who"><strong>{{ row.name }}</strong><small>{{ leaderTitle(row, i + 1) }}</small></span>
-                <b class="t-num gain">+{{ row.net.toLocaleString('vi-VN') }}đ</b>
-              </div>
+            @if (data.top[0]; as first) {
+              <span class="leader-ava">{{ first.name.charAt(0).toUpperCase() }}</span>
+              <span class="leader-who"><strong class="t-title">Bảng vàng tuần này</strong><small>{{ first.name }} · Thần Tài</small></span>
+              <b class="t-num">+{{ first.net.toLocaleString('vi-VN') }}đ</b>
+            } @else {
+              <span class="leader-ava">?</span>
+              <span class="leader-who"><strong class="t-title">Bảng vàng tuần này</strong><small>Chưa ai lời, vô giành hạng 1</small></span>
             }
-          </aside>
+          </button>
+          @if (showBoard()) {
+            <div class="t-overlay board-overlay" (click)="showBoard.set(false)">
+              <div class="board-pop" role="dialog" aria-modal="true" aria-label="Bảng vàng tuần này" (click)="$event.stopPropagation()">
+                <app-week-board [data]="data"></app-week-board>
+                <button type="button" class="t-btn gold" (click)="showBoard.set(false)">Đóng</button>
+              </div>
+            </div>
+          }
+          <app-week-board class="board wide-only" [data]="data"></app-week-board>
         }
         <div class="rooms-col">
         @if (rooms().length) {
@@ -486,32 +480,14 @@ import { LeaderboardDialogComponent, leaderTitle } from '../../core/components/l
       .call-options.open { display: flex; }
       .expand-btn { color: var(--muted); }
     }
-    /* Tablet and desktop: the whole top three, as a card of its own */
+    .board-overlay { z-index: 2200; }
+    .board-pop { width: 100%; max-width: 420px; max-height: 94dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .board-pop .t-btn { flex-shrink: 0; }
     @media (min-width: 768px) {
-      .board {
-        display: flex !important; flex-direction: column; align-items: center; gap: 10px;
-        width: 100%; margin-bottom: 20px; padding: 18px;
-        background: var(--red); color: var(--card); border: 4px solid var(--gold); border-radius: 22px;
-        box-shadow: 0 12px 28px rgba(110, 16, 13, 0.3);
-      }
-      .board h2 { font-size: 24px; color: var(--gold); text-align: center; }
-      .board-ava { width: 84px; height: 84px; border-radius: 50%; border: 4px solid var(--gold); background: #c75a12; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 700; }
-      .board-name { font-size: 22px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .board-title { padding: 2px 14px; border-radius: 12px; background: var(--gold); color: var(--ink); font-size: 12px; font-weight: 700; }
-      .board-net { font-size: 40px; line-height: 1; color: var(--gold); }
-      .board-row { align-self: stretch; display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--card); color: var(--ink); }
-      .rank { width: 14px; font-size: 24px; color: var(--red); }
-      .mini { width: 36px; height: 36px; flex-shrink: 0; border-radius: 50%; background: var(--green); color: var(--card); display: flex; align-items: center; justify-content: center; font-weight: 700; }
-      .mini.third { background: #6b2e7a; }
-      .board-ava, .mini { overflow: hidden; }
-      .board-ava img, .mini img { width: 100%; height: 100%; object-fit: cover; }
-      .board-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-      .board-who strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .board-who small { font-size: 12px; color: var(--muted); }
-      .gain { font-size: 20px; color: var(--green); }
+      .board { display: block !important; width: 100%; margin-bottom: 20px; }
     }
     @media (min-width: 1024px) {
-      .content.has-board { max-width: 1040px; display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start; }
+      .content.has-board { max-width: 1040px; display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 24px; align-items: start; }
       .has-board .rooms-col { grid-area: 1 / 1; min-width: 0; }
       .has-board .board { grid-area: 1 / 2; margin: 0; }
     }
@@ -525,14 +501,11 @@ import { LeaderboardDialogComponent, leaderTitle } from '../../core/components/l
 export class LobbyComponent implements OnInit, OnDestroy {
   private boardHttp = inject(HttpClient);
   /** First place of the week, shown above the room list */
-  topRows = signal<LeaderboardRow[]>([]);
-  leader = computed(() => this.topRows()[0] ?? null);
-  runnersUp = computed(() => this.topRows().slice(1, 3));
-  readonly leaderTitle = leaderTitle;
+  week = signal<WeekBoard | null>(null);
   showBoard = signal(false);
   private readonly loadLeader = this.boardHttp
-    .get<LeaderboardRow[]>(`${environment.apiUrl}/leaderboard/week`)
-    .subscribe({ next: (rows) => this.topRows.set(rows), error: () => this.topRows.set([]) });
+    .get<WeekBoard>(`${environment.apiUrl}/leaderboard/week`)
+    .subscribe({ next: (data) => this.week.set(data), error: () => this.week.set(null) });
 
   private authService = inject(AuthService);
   private socketService = inject(SocketService);

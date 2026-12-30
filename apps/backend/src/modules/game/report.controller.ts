@@ -25,7 +25,7 @@ export class ReportController {
   @Get('leaderboard')
   async roomLeaderboard(@Param('code') roomCode: string, @CurrentUser() user: UserEntity) {
     const room = await this.findRoomAsMember(roomCode, user.id);
-    return this.reportService.getLeaderboard({ roomId: room.id });
+    return this.reportService.getLeaderboard(room.id);
   }
 
   @Get('room')
@@ -56,7 +56,9 @@ export class LeaderboardController {
   constructor(private readonly reportService: ReportService) {}
 
   @Get('week')
-  week() {
-    return this.reportService.getLeaderboard({ since: startOfVietnamWeek() });
+  week(@CurrentUser() user: UserEntity) {
+    const since = startOfVietnamWeek();
+    const daysIn = Math.floor((Date.now() - since.getTime()) / 86_400_000);
+    return this.reportService.getWeekBoard(user.id, since, Math.max(0, 6 - daysIn));
   }
 }
