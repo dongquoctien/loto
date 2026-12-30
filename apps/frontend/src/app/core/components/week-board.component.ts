@@ -1,14 +1,18 @@
-import { Component, input } from '@angular/core';
+import { Component, HostListener, input, output } from '@angular/core';
 import { LeaderboardRow, WeekBoard } from '@loto/shared';
 
 const PLACE_COLORS = ['#c75a12', '#1f5d3a', '#6b2e7a'];
 
-/** This week's top three on a podium, with the viewer's own place underneath. */
+/** This week's top ten: three on a podium, the rest in a list, and the viewer's own place pinned. */
 @Component({
   selector: 'app-week-board',
   standalone: true,
+  host: { '[class.sheet]': 'closable()' },
   template: `
     <div class="board">
+      @if (closable()) {
+        <button type="button" class="x" aria-label="Đóng" (click)="closed.emit()">×</button>
+      }
       <div class="rays" aria-hidden="true"></div>
       @for (p of petals; track $index) {
         <span class="petal" aria-hidden="true" [style.left.%]="p.left" [style.animation-duration.s]="p.time" [style.animation-delay.s]="p.delay"></span>
@@ -33,6 +37,7 @@ const PLACE_COLORS = ['#c75a12', '#1f5d3a', '#6b2e7a'];
         </svg>
       }
 
+      <div class="scroll">
       <h2 class="t-title">Bảng vàng tuần này</h2>
       <div class="meta">
         <b>{{ data().games }}</b> ván · <b>{{ data().players }}</b> người ·
@@ -66,6 +71,22 @@ const PLACE_COLORS = ['#c75a12', '#1f5d3a', '#6b2e7a'];
       </div>
       <div class="floor"></div>
 
+      @if (data().rest.length) {
+        <ol class="list">
+          @for (row of data().rest; track row.userId) {
+            <li [class.mine]="row.userId === data().me?.userId">
+              <b class="t-num rank">{{ row.rank }}</b>
+              <span class="ava" [style.background]="colors[row.rank % colors.length]">
+                @if (row.avatarUrl) { <img [src]="row.avatarUrl" alt="" /> } @else { {{ initials(row.name) }} }
+              </span>
+              <span class="who"><span>{{ row.name }}{{ row.userId === data().me?.userId ? ' (Bạn)' : '' }}</span><small>{{ row.games }} ván · Kinh {{ row.wins }}</small></span>
+              <b class="t-num val" [class.minus]="row.net < 0">{{ money(row.net) }}</b>
+            </li>
+          }
+        </ol>
+      }
+      </div>
+
       <div class="me">
         @if (data().me; as me) {
           <b class="t-num rank">{{ me.rank }}</b>
@@ -82,7 +103,7 @@ const PLACE_COLORS = ['#c75a12', '#1f5d3a', '#6b2e7a'];
   `,
   styles: [`
     :host { display: block; }
-    .board { position: relative; overflow: hidden; padding: 54px 16px 16px; text-align: center; color: var(--card); border: 4px solid var(--gold); border-radius: 24px; background: radial-gradient(120% 80% at 50% 0%, #c0302a 0%, var(--red) 45%, var(--red-deep) 100%); box-shadow: 0 14px 34px rgba(110, 16, 13, .35); }
+    .board { position: relative; overflow: hidden; padding: 0 0 16px; text-align: center; color: var(--card); border: 4px solid var(--gold); border-radius: 24px; background: radial-gradient(120% 80% at 50% 0%, #c0302a 0%, var(--red) 45%, var(--red-deep) 100%); box-shadow: 0 14px 34px rgba(110, 16, 13, .35); }
     .board::before { content: ''; position: absolute; inset: 6px; border: 1.5px dashed rgba(242, 183, 5, .55); border-radius: 16px; pointer-events: none; }
     .rays { position: absolute; left: 50%; top: 235px; width: 760px; height: 760px; margin: -380px 0 0 -380px; border-radius: 50%; background: repeating-conic-gradient(rgba(242, 183, 5, .16) 0 8deg, transparent 8deg 20deg); -webkit-mask: radial-gradient(#000 20%, transparent 68%); mask: radial-gradient(#000 20%, transparent 68%); animation: spin 24s linear infinite; }
     .petal { position: absolute; top: -14px; width: 10px; height: 10px; background: var(--gold); border-radius: 60% 0 60% 0; opacity: .85; animation: fall linear infinite; }
@@ -90,6 +111,22 @@ const PLACE_COLORS = ['#c75a12', '#1f5d3a', '#6b2e7a'];
     .lantern.r { left: auto; right: 14px; animation-delay: -1.6s; }
     .mai { position: absolute; top: 128px; left: -6px; width: 110px; pointer-events: none; }
     .mai.r { left: auto; right: -6px; transform: scaleX(-1); }
+    .scroll { position: relative; padding: 54px 16px 0; }
+    .list { position: relative; list-style: none; margin: 10px 0 0; padding: 0; overflow: hidden; border-radius: 14px; background: var(--card); color: var(--ink); text-align: left; }
+    .list li { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 5px 12px; border-top: 1px solid var(--line); }
+    .list li:first-child { border-top: 0; }
+    .list li.mine { background: var(--gold-soft); }
+    .list .rank { width: 22px; flex-shrink: 0; text-align: center; font-size: 19px; color: var(--red); }
+    .list .ava { width: 32px; height: 32px; border: 0; box-shadow: none; font-size: 12px; }
+    .list .who > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .list .val { flex-shrink: 0; font-size: 17px; }
+    /* Phone popup: a bottom sheet whose list scrolls while the viewer's own row stays put */
+    :host(.sheet) { display: flex; flex-direction: column; min-height: 0; }
+    :host(.sheet) .board { display: flex; flex-direction: column; min-height: 0; border-bottom: 0; border-radius: 24px 24px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
+    :host(.sheet) .scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 60px 14px 0; scrollbar-width: none; }
+    :host(.sheet) .me { flex-shrink: 0; }
+    :host(.sheet) .lantern.r { right: 64px; }
+    .x { position: absolute; top: 10px; right: 10px; z-index: 5; width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--gold); background: var(--card); color: var(--red); font-size: 26px; line-height: 1; box-shadow: 0 3px 8px rgba(0, 0, 0, .3); }
     h2 { position: relative; font-size: 26px; color: var(--gold); text-shadow: 0 3px 0 var(--red-deep); }
     .meta { position: relative; display: inline-block; margin-top: 6px; padding: 4px 14px; border-radius: 20px; background: rgba(0, 0, 0, .22); font-size: 12px; }
     .meta b { color: var(--gold); }
@@ -113,7 +150,7 @@ const PLACE_COLORS = ['#c75a12', '#1f5d3a', '#6b2e7a'];
     .empty small { font-size: 11px; color: var(--gold-soft); }
     .empty .step { background: rgba(255, 253, 247, .14); color: rgba(255, 253, 247, .6); box-shadow: none; }
     .floor { position: relative; height: 8px; border-radius: 0 0 8px 8px; background: #c98f00; }
-    .me { position: relative; display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; min-height: 58px; text-align: left; border-radius: 14px; border: 2px solid var(--gold); background: var(--card); color: var(--ink); }
+    .me { position: relative; display: flex; align-items: center; gap: 10px; margin: 12px 14px 0; padding: 10px 12px; min-height: 58px; text-align: left; border-radius: 14px; border: 2px solid var(--gold); background: var(--card); color: var(--ink); }
     .me .rank { min-width: 22px; font-size: 24px; color: var(--red); }
     .me .ava { width: 36px; height: 36px; font-size: 14px; background: var(--red); border: 0; box-shadow: none; }
     .who { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; }
@@ -141,6 +178,14 @@ const PLACE_COLORS = ['#c75a12', '#1f5d3a', '#6b2e7a'];
 })
 export class WeekBoardComponent {
   data = input.required<WeekBoard>();
+  /** Shown as a popup: gets a close button and scrolls inside itself */
+  closable = input(false);
+  closed = output<void>();
+
+  @HostListener('document:keydown.escape')
+  onEscape() {
+    if (this.closable()) this.closed.emit();
+  }
 
   /** Second place on the left, the leader in the middle, third on the right */
   readonly order = [1, 0, 2];
