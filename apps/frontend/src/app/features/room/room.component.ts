@@ -35,6 +35,9 @@ import { SheetSelectorComponent } from './components/sheet-selector/sheet-select
 import { CalledNumbersHeaderComponent } from './components/called-numbers-header/called-numbers-header.component';
 import { GameControlsComponent } from './components/game-controls/game-controls.component';
 import { KinhButtonComponent } from './components/kinh-button/kinh-button.component';
+import * as QRCode from 'qrcode';
+import { RoomFunComponent } from './components/room-fun/room-fun.component';
+import { LeaderboardDialogComponent } from '../../core/components/leaderboard-dialog.component';
 import { WinnerOverlayComponent, PaymentReportItem } from './components/winner-overlay/winner-overlay.component';
 import { PlayerListComponent } from './components/player-list/player-list.component';
 import { PlayerProfilePopupComponent } from './components/player-profile-popup/player-profile-popup.component';
@@ -107,6 +110,8 @@ interface SheetInfo {
     ReportDialogComponent,
     CallerStageComponent,
     PlayAssistComponent,
+    RoomFunComponent,
+    LeaderboardDialogComponent,
   ],
   viewProviders: [
     provideIcons({
@@ -296,6 +301,9 @@ interface SheetInfo {
           } @else if (gameStatus() === 'preparing') {
             <div class="side-col lobby-col">
               <div class="invite-card t-card">
+                @if (inviteQr()) {
+                  <img class="invite-qr" [src]="inviteQr()" alt="Mã QR mời vào phòng" />
+                }
                 <span class="label">Mã phòng</span>
                 <button type="button" class="invite-code t-num" (click)="copyRoomCode()">{{ room()?.roomCode }}</button>
                 <button type="button" class="t-btn gold" (click)="copyInviteLink()">Chép link mời</button>
@@ -333,6 +341,8 @@ interface SheetInfo {
 
           <!-- Game Area -->
           <div class="game-area">
+            <app-room-fun [gameStatus]="gameStatus()" [players]="players()" [currentUserId]="currentUserId()" [roomCode]="room()!.roomCode"></app-room-fun>
+
             @if (gameStatus() === 'preparing') {
               <div class="prep-guide t-card">
                 <strong class="t-title">{{ prepTitle() }}</strong>
@@ -450,6 +460,9 @@ interface SheetInfo {
                   <span><b>Đang theo dõi.</b> Ván đang diễn ra, bạn chưa có vé. Hãy đợi ván tiếp theo nhé!</span>
                 </div>
               }
+            }
+            @if (lastChat(); as last) {
+              <button type="button" class="chat-line" (click)="openPlayerTab('chat')"><b>{{ last.senderName }}</b><span>{{ last.content || 'đã gửi một sticker' }}</span></button>
             }
           </div>
 
@@ -622,6 +635,18 @@ interface SheetInfo {
                   @if (p.waiting) { <span class="pill t-num">×{{ p.waiting }}</span> }
                 </div>
               }
+              @if (odds(); as o) {
+                <h4 class="t-title center odds-title">Số kế tiếp, ai dễ Kinh?</h4>
+                @for (p of o.players; track p.userId) {
+                  <div class="odds-row">
+                    <span class="odds-name">{{ p.me ? 'Bạn' : p.displayName }}</span>
+                    <span class="odds-bar"><i [style.width.%]="p.share"></i></span>
+                    <b class="t-num">{{ p.percent }}%</b>
+                  </div>
+                }
+                <div class="odds-any">Có người Kinh ngay: <b class="t-num">{{ o.anyone }}%</b></div>
+                <p class="center muted">Tính trên {{ o.remaining }} số còn lại. Số nào cũng có cơ hội ra như nhau.</p>
+              }
               <p class="center muted">Số của người khác được giấu, chỉ thấy đợi mấy số</p>
               <button class="t-btn ghost" (click)="showWaitingList.set(false)">Đóng</button>
             </div>
@@ -788,17 +813,25 @@ interface SheetInfo {
       @if (winnerInfo()) {
         <app-winner-overlay
           [winner]="winnerInfo()!"
+          [winnerId]="winnerUserId()"
+          [roomCode]="room()!.roomCode"
+          [myId]="currentUserId() ?? 0"
           [paymentAmount]="paymentAmount()"
           [isWinner]="isCurrentUserWinner()"
           [paymentReport]="paymentReport()"
           [totalWinAmount]="totalWinAmount()"
-          (dismissed)="dismissWinner()">
+          (dismissed)="dismissWinner()"
+          (giveLixi)="giveLixiFromResult()">
         </app-winner-overlay>
+      }
+
+      @if (showSummary()) {
+        <app-leaderboard-dialog [roomCode]="room()!.roomCode" (send)="sendNudge($event)" (closed)="showSummary.set(false)"></app-leaderboard-dialog>
       }
 
       <!-- Report Dialog -->
       @if (showReportDialog()) {
-        <app-report-dialog [roomCode]="room()!.roomCode" (nudge)="sendNudge($event)" (answered)="dropNotice($event)" (close)="closeReportDialog()"></app-report-dialog>
+        <app-report-dialog [roomCode]="room()!.roomCode" (nudge)="sendNudge($event)" (answered)="dropNotice($event)" (summary)="openSummary()" (close)="closeReportDialog()"></app-report-dialog>
       }
 
       <!-- Room Not Found Popup -->
@@ -889,6 +922,19 @@ interface SheetInfo {
     .room-body { display: flex; flex-direction: column; gap: 10px; padding: 10px; width: 100%; max-width: 1600px; margin: 0 auto; }
     .room-body > * { min-width: 0; }
     .game-area { display: flex; flex-direction: column; gap: 10px; }
+    .invite-qr { width: 132px; height: 132px; border-radius: 10px; }
+    .chat-line { display: flex; align-items: baseline; gap: 8px; min-height: 40px; padding: 8px 14px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); color: var(--ink); font-size: 13px; text-align: left; }
+    .chat-line b { flex-shrink: 0; }
+    .chat-line span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    @media (min-width: 1024px) { .chat-line { display: none; } }
+    .odds-title { margin-top: 8px; }
+    .odds-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+    .odds-name { width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .odds-bar { flex: 1; height: 10px; border-radius: 5px; background: var(--paper); overflow: hidden; }
+    .odds-bar i { display: block; height: 100%; background: var(--red); border-radius: 5px; }
+    .odds-row b { width: 40px; text-align: right; }
+    .odds-any { padding: 8px; border-radius: 12px; background: var(--red-deep); color: var(--card); text-align: center; font-size: 13px; }
+    .odds-any b { color: var(--gold); font-size: 22px; }
 
     .ava { position: relative; flex-shrink: 0; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 14px; }
     .ava img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
@@ -1233,6 +1279,9 @@ export class RoomComponent implements OnInit, OnDestroy {
   private wakeLockPending = false;
   private destroyed = false;
   @ViewChild('sheetList') private sheetList?: PlayerListComponent;
+  @ViewChild(RoomFunComponent) private fun?: RoomFunComponent;
+  nearWinUnion = signal(0);
+  winnerUserId = signal(0);
   readonly avatarColor = avatarColor;
   readonly initials = initials;
   readonly rayAngles = Array.from({ length: 12 }, (_, i) => i * 30);
@@ -1429,6 +1478,42 @@ export class RoomComponent implements OnInit, OnDestroy {
   });
 
   waitingList = computed(() => [...this.playerChips()].sort((a, b) => b.waiting - a.waiting));
+
+  /** How likely the very next number completes someone's line. Null when nobody is waiting. */
+  odds = computed(() => {
+    const remaining = 90 - this.calledNumbers().length;
+    const players = this.waitingList().filter((p) => p.waiting > 0);
+    if (this.gameStatus() !== 'active' || !players.length || remaining <= 0) return null;
+    const percent = (count: number) => Math.min(100, Math.round((count / remaining) * 100));
+    const best = players[0].waiting;
+    return {
+      remaining,
+      anyone: percent(this.nearWinUnion()),
+      players: players.map((p) => ({ ...p, percent: percent(p.waiting), share: Math.round((p.waiting / best) * 100) })),
+    };
+  });
+
+  showSummary = signal(false);
+
+  inviteQr = signal('');
+  private readonly drawInviteQr = effect(() => {
+    const code = this.room()?.roomCode;
+    if (!code) return;
+    void QRCode.toDataURL(`${location.origin}/room/${code}`, { margin: 1, width: 264 }).then((url) => this.inviteQr.set(url));
+  });
+
+  /** The newest thing somebody said, for the line under the sheets */
+  lastChat = computed(() => [...this.chatService.messages()].reverse().find((m) => m.type !== 'system') ?? null);
+
+  openSummary() {
+    this.closeReportDialog();
+    this.showSummary.set(true);
+  }
+
+  giveLixiFromResult() {
+    this.dismissWinner();
+    this.fun?.openGive();
+  }
 
   readyCount = computed(() => {
     const others = this.players().filter((p) => p.userId !== this.room()?.ownerId);
@@ -1702,7 +1787,7 @@ export class RoomComponent implements OnInit, OnDestroy {
   private setupSocketListeners() {
     // Room joined
     this.socketService
-      .on<{ room: RoomData; players: Player[]; sheets: SheetInfo[]; session?: { id: number; status: string; calledNumbers: number[]; penalizedUserIds?: number[]; autoCallEnabled?: boolean }; purchasedSheets?: Record<string, number>; markedCells?: string[]; nearWins?: Record<string, number>; chatHistory?: Array<{ id: string; senderId: number; senderName: string; senderAvatar: string | null; content: string; timestamp: Date; type: 'text' | 'system' }> }>('room:joined')
+      .on<{ room: RoomData; players: Player[]; sheets: SheetInfo[]; session?: { id: number; status: string; calledNumbers: number[]; penalizedUserIds?: number[]; autoCallEnabled?: boolean }; purchasedSheets?: Record<string, number>; markedCells?: string[]; nearWins?: Record<string, number>; nearWinUnion?: number; chatHistory?: Array<{ id: string; senderId: number; senderName: string; senderAvatar: string | null; content: string; timestamp: Date; type: 'text' | 'system' }> }>('room:joined')
       .pipe(takeUntil(this.destroy$))
       .subscribe((data) => {
         // Close password dialog on successful join
@@ -1759,6 +1844,7 @@ export class RoomComponent implements OnInit, OnDestroy {
             .filter(([, count]) => count > 0),
         );
         this.nearWinPlayers.set(nearWins);
+        this.nearWinUnion.set(data.nearWinUnion ?? 0);
 
         // Clear stale kinh/challenge state on (re)join
         this.kinhClaimantUserIds.set([]);
@@ -2055,6 +2141,9 @@ export class RoomComponent implements OnInit, OnDestroy {
           winType: data.winType,
         });
         this.isCurrentUserWinner.set(data.winnerId === this.currentUserId());
+        this.winnerUserId.set(data.winnerId);
+        const code = this.room()?.roomCode;
+        if (code) this.reportService.refresh(code);
         this.paymentReport.set(data.paymentReport || []);
         this.totalWinAmount.set(data.totalWinAmount || 0);
         this.audioService.play('winner');
@@ -2105,10 +2194,11 @@ export class RoomComponent implements OnInit, OnDestroy {
 
     // Player near-win (đang đợi KINH)
     this.socketService
-      .on<{ userId: number; displayName: string; avatarUrl: string | null; nearWinCount: number; newLine?: boolean }>('player:near-win')
+      .on<{ userId: number; displayName: string; avatarUrl: string | null; nearWinCount: number; newLine?: boolean; union?: number }>('player:near-win')
       .pipe(takeUntil(this.destroy$))
       .subscribe((data) => {
         const newCount = data.nearWinCount;
+        if (data.union !== undefined) this.nearWinUnion.set(data.union);
 
         // Update nearWinPlayers map (userId -> count)
         this.nearWinPlayers.update((m) => {

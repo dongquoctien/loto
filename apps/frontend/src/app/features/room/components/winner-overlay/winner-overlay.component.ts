@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter, OnInit, OnDestroy, ElementRef, ViewChild, signal } from '@angular/core';
+import { Component, Input, Output, EventEmitter, OnInit, OnDestroy, ElementRef, ViewChild, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { iconoirTrophy, iconoirCheck, iconoirCopy, iconoirShareAndroid } from '@ng-icons/iconoir';
@@ -23,6 +23,8 @@ interface ConfettiParticle {
   color: string;
   opacity: number;
 }
+import { PersonalReport, PlayerDebt } from '@loto/shared';
+import { ReportService } from '../../../../core/services/report.service';
 
 @Component({
   selector: 'app-winner-overlay',
@@ -113,7 +115,9 @@ interface ConfettiParticle {
                     <span class="report-name">{{ item.displayName }}</span>
                     <span class="report-sheets">{{ item.sheetCount }} tờ</span>
                   </div>
-                  <span class="report-amount t-num">{{ item.amount.toLocaleString('vi-VN') }}đ</span>
+                  <span class="report-amount t-num">{{ item.amount.toLocaleString('vi-VN') }}đ
+                    <small class="payer-state">{{ payerState(item.userId) }}</small>
+                  </span>
                 </div>
               }
             </div>
@@ -127,11 +131,28 @@ interface ConfettiParticle {
             @if (winner.qrCodeUrl) {
               <span class="pay-label">Chuyển khoản cho người thắng</span>
               <img [src]="winner.qrCodeUrl" alt="Mã QR của người thắng" class="qr-code" />
+              <button type="button" class="t-btn outline" (click)="saveQr($event)">Lưu mã QR</button>
+            }
+            @if (settle(); as s) {
+              @if (s.waiting) {
+                <span class="pay-label">Đã báo chuyển {{ s.waiting.toLocaleString('vi-VN') }}đ, chờ {{ winner.displayName }} xác nhận</span>
+              } @else if (s.owed > 0) {
+                @if (s.owed !== paymentAmount) {
+                  <span class="pay-label">Tính cả các ván trước, bạn đang nợ {{ s.owed.toLocaleString('vi-VN') }}đ</span>
+                }
+                <button type="button" class="t-btn" [disabled]="sending()" (click)="sentIt()">Tôi đã chuyển {{ s.owed.toLocaleString('vi-VN') }}đ</button>
+              }
+            }
+            @if (settleError()) {
+              <span class="pay-label settle-error">{{ settleError() }}</span>
             }
           </div>
         }
 
         <div class="actions" (click)="$event.stopPropagation()">
+          @if (isWinner && paymentReport.length > 0) {
+            <button type="button" class="t-btn gold" (click)="giveLixi.emit()">Phát lì xì</button>
+          }
           <button type="button" class="t-btn dismiss-btn" (click)="dismissed.emit()">
             {{ isWinner && paymentReport.length > 0 ? 'Để cuối buổi tất toán' : 'Đã hiểu' }}
           </button>
@@ -162,6 +183,8 @@ interface ConfettiParticle {
     </div>
   `,
   styles: [`
+    .payer-state { display: block; font-family: var(--font-body); font-size: 11px; font-weight: 400; color: var(--muted); text-align: right; }
+    .settle-error { color: var(--red); }
     .overlay {
       position: fixed; inset: 0; z-index: 1000;
       display: flex; flex-direction: column;
@@ -235,7 +258,7 @@ interface ConfettiParticle {
     .pay-amount { font-size: 42px; line-height: 1.1; color: var(--red); }
     .qr-code { width: 100%; max-width: 240px; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
 
-    .actions { margin-top: auto; padding-top: 4px; }
+    .actions { margin-top: auto; padding-top: 4px; display: flex; flex-direction: column; gap: 8px; }
     .dismiss-btn { width: 100%; }
 
     /* Image Preview Modal */
@@ -301,10 +324,83 @@ export class WinnerOverlayComponent implements OnInit, OnDestroy {
 
   @Input() paymentAmount: number | null = null;
   @Input() isWinner = false;
+  @Input() winnerId = 0;
+  @Input() roomCode = '';
+  @Input() myId = 0;
+
+  private reportService = inject(ReportService);
+  sending = signal(false);
+  settleError = signal('');
+
+  /** What I still owe the winner across this room, and whether I already said I sent it. */
+  settle(): { owed: number; waiting: number } | null {
+    const report = this.reportService.personalReport();
+    if (!report || this.isWinner) return null;
+    const pending = report.payments.find((p) => p.status === 'pending' && p.fromUserId === this.myId && p.toUserId === this.winnerId);
+    return { owed: this.netBetween(report, this.winnerId), waiting: pending?.amount ?? 0 };
+  }
+
+  /** For the winner: where each loser stands. */
+  payerState(userId: number): string {
+    const report = this.reportService.personalReport();
+    if (!report) return '';
+    if (report.payments.some((p) => p.status === 'pending' && p.fromUserId === userId)) return 'Báo đã chuyển';
+    if (-this.netBetween(report, userId) > 0) return 'Chưa trả';
+    return report.payments.some((p) => p.status === 'confirmed' && p.fromUserId === userId) ? 'Đã nhận' : 'Đã cấn trừ';
+  }
+
+  /** Positive: I owe them. Negative: they owe me. Confirmed transfers are already taken off. */
+  private netBetween(report: PersonalReport, other: number): number {
+    const sum = (debts: PlayerDebt[]) => debts.filter((d) => d.userId === other).reduce((total, d) => total + d.amount, 0);
+    let net = sum(report.iOwe) - sum(report.owedToMe);
+    for (const p of report.payments) {
+      if (p.status !== 'confirmed') continue;
+      if (p.fromUserId === this.myId && p.toUserId === other) net -= p.amount;
+      if (p.fromUserId === other && p.toUserId === this.myId) net += p.amount;
+    }
+    return net;
+  }
+
+  sentIt() {
+    this.sending.set(true);
+    this.settleError.set('');
+    this.reportService.reportPayment(this.roomCode, this.winnerId).subscribe({
+      next: () => {
+        this.sending.set(false);
+        this.reportService.refresh(this.roomCode);
+      },
+      error: (err) => {
+        this.sending.set(false);
+        this.settleError.set(err.error?.message || 'Chưa gửi được, thử lại nhé');
+      },
+    });
+  }
+
+  async saveQr(event: Event) {
+    event.stopPropagation();
+    const url = this.winner.qrCodeUrl;
+    if (!url) return;
+    try {
+      const blob = await (await fetch(url)).blob();
+      const file = new File([blob], 'ma-qr.' + (blob.type.split('/')[1]?.split('+')[0] || 'png'), { type: blob.type });
+      if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file] });
+        return;
+      }
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = file.name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') this.settleError.set('Chưa lưu được ảnh, hãy giữ vào mã QR để lưu');
+    }
+  }
   @Input() paymentReport: PaymentReportItem[] = [];
   @Input() totalWinAmount = 0;
 
   @Output() dismissed = new EventEmitter<void>();
+  @Output() giveLixi = new EventEmitter<void>();
 
   copySuccess = signal(false);
   copyQrSuccess = signal(false);

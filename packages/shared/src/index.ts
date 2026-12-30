@@ -21,3 +21,4 @@ export * from './utils/ticket-generator';
 export * from './utils/win-checker';
 export * from './utils/waiting';
 export * from './utils/profanity';
+export * from './types/fun.types';

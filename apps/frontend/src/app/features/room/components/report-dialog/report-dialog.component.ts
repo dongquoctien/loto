@@ -39,6 +39,9 @@ const AVATAR_COLORS = ['#6a4c93', '#1f5d3a', '#1f4e79', '#c75a12', '#9e1b16'];
 
       <div class="page-body">
         <div class="layout" [class.group]="activeTab() === 'room'">
+          @if (activeTab() === 'room') {
+            <button type="button" class="t-btn gold summary-btn" (click)="summary.emit()">Tổng kết buổi chơi</button>
+          }
           <div class="tabs" role="tablist">
             <button type="button" role="tab" class="tab-btn" [class.active]="activeTab() === 'personal'" [attr.aria-selected]="activeTab() === 'personal'" (click)="activeTab.set('personal')">Của tôi</button>
             <button type="button" role="tab" class="tab-btn" [class.active]="activeTab() === 'room'" [attr.aria-selected]="activeTab() === 'room'" (click)="activeTab.set('room')">Cả nhóm</button>
@@ -224,6 +227,7 @@ const AVATAR_COLORS = ['#6a4c93', '#1f5d3a', '#1f4e79', '#c75a12', '#9e1b16'];
     .qr-img { width: min(240px, 70vw); max-height: 34vh; object-fit: contain; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
     .ico-x { display: none; }
     .page-header { flex-shrink: 0; min-height: 64px; }
+    .summary-btn { grid-column: 1 / -1; flex-shrink: 0; }
     .page-header h2 { font-size: 22px; white-space: nowrap; }
     .back-btn {
       width: 44px; height: 44px; flex-shrink: 0;
@@ -319,6 +323,7 @@ export class ReportDialogComponent {
   nudge = output<string>();
   /** A transfer was answered here, so its alert is out of date */
   answered = output<number>();
+  summary = output<void>();
 
   qrLineId = signal<number | null>(null);
   busy = signal(false);
