@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, signal, inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, signal, inject, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
@@ -36,7 +36,7 @@ interface Room {
   password: string | null;
 }
 import { LeaderboardRow } from '@loto/shared';
-import { LeaderboardDialogComponent } from '../../core/components/leaderboard-dialog.component';
+import { LeaderboardDialogComponent, leaderTitle } from '../../core/components/leaderboard-dialog.component';
 
 @Component({
   selector: 'app-lobby',
@@ -101,9 +101,9 @@ import { LeaderboardDialogComponent } from '../../core/components/leaderboard-di
         </div>
       </header>
 
-      <main class="content">
+      <main class="content" [class.has-board]="leader()">
         @if (leader(); as top) {
-          <button type="button" class="leader" (click)="showBoard.set(true)">
+          <button type="button" class="leader phone-only" (click)="showBoard.set(true)">
             <span class="leader-ava">{{ top.name.charAt(0).toUpperCase() }}</span>
             <span class="leader-who"><strong class="t-title">Bảng vàng tuần này</strong><small>{{ top.name }} · Thần Tài</small></span>
             <b class="t-num">+{{ top.net.toLocaleString('vi-VN') }}đ</b>
@@ -112,6 +112,24 @@ import { LeaderboardDialogComponent } from '../../core/components/leaderboard-di
         @if (showBoard()) {
           <app-leaderboard-dialog (closed)="showBoard.set(false)"></app-leaderboard-dialog>
         }
+        @if (leader(); as top) {
+          <aside class="board wide-only" aria-label="Bảng vàng tuần này">
+            <h2 class="t-title">Bảng vàng tuần này</h2>
+            <span class="board-ava">@if (top.avatarUrl) { <img [src]="top.avatarUrl" alt="" /> } @else { {{ top.name.charAt(0).toUpperCase() }} }</span>
+            <strong class="t-title board-name">{{ top.name }}</strong>
+            <span class="board-title">{{ leaderTitle(top, 0) }}</span>
+            <b class="t-num board-net">+{{ top.net.toLocaleString('vi-VN') }}đ</b>
+            @for (row of runnersUp(); track row.userId; let i = $index) {
+              <div class="board-row">
+                <b class="t-num rank">{{ i + 2 }}</b>
+                <span class="mini" [class.third]="i === 1">@if (row.avatarUrl) { <img [src]="row.avatarUrl" alt="" /> } @else { {{ row.name.charAt(0).toUpperCase() }} }</span>
+                <span class="board-who"><strong>{{ row.name }}</strong><small>{{ leaderTitle(row, i + 1) }}</small></span>
+                <b class="t-num gain">+{{ row.net.toLocaleString('vi-VN') }}đ</b>
+              </div>
+            }
+          </aside>
+        }
+        <div class="rooms-col">
         @if (rooms().length) {
           <div class="rooms-head">
             <div>
@@ -180,6 +198,7 @@ import { LeaderboardDialogComponent } from '../../core/components/leaderboard-di
             <button type="button" class="t-btn wide-only" (click)="showCreate = true">Mở phòng mới</button>
           </div>
         }
+        </div>
       </main>
 
       <div class="bottom-bar phone-only">
@@ -267,18 +286,6 @@ import { LeaderboardDialogComponent } from '../../core/components/leaderboard-di
                     <span class="field-hint">Mật khẩu phải có ít nhất 4 ký tự</span>
                   }
                 </div>
-                <div class="form-group">
-                  <label for="music">Nhạc nền YouTube (tùy chọn)</label>
-                  <input id="music" type="text" [(ngModel)]="backgroundMusicUrl" name="backgroundMusicUrl" placeholder="Dán link vào đây" maxlength="500" />
-                </div>
-                <div class="form-group">
-                  <span class="label">Luật Kinh</span>
-                  <div class="chips">
-                    <button type="button" class="chip" [class.active]="winHorizontal" [attr.aria-pressed]="winHorizontal" (click)="winHorizontal = !winHorizontal">
-                      Hàng ngang
-                    </button>
-                  </div>
-                </div>
               }
 
               <button type="button" class="expand-btn" [attr.aria-expanded]="showAdvanced" (click)="showAdvanced = !showAdvanced">
@@ -286,7 +293,7 @@ import { LeaderboardDialogComponent } from '../../core/components/leaderboard-di
                   Ẩn tùy chọn <ng-icon name="iconoirNavArrowUp"></ng-icon>
                 } @else {
                   <span class="phone-only">Tùy chọn nâng cao</span>
-                  <span class="wide-only">Thêm: giọng kêu, tốc độ, mật khẩu, nhạc</span>
+                  <span class="wide-only">Thêm: giọng kêu, tốc độ, mật khẩu</span>
                   <ng-icon name="iconoirNavArrowDown"></ng-icon>
                 }
               </button>
@@ -479,6 +486,36 @@ import { LeaderboardDialogComponent } from '../../core/components/leaderboard-di
       .call-options.open { display: flex; }
       .expand-btn { color: var(--muted); }
     }
+    /* Tablet and desktop: the whole top three, as a card of its own */
+    @media (min-width: 768px) {
+      .board {
+        display: flex !important; flex-direction: column; align-items: center; gap: 10px;
+        width: 100%; margin-bottom: 20px; padding: 18px;
+        background: var(--red); color: var(--card); border: 4px solid var(--gold); border-radius: 22px;
+        box-shadow: 0 12px 28px rgba(110, 16, 13, 0.3);
+      }
+      .board h2 { font-size: 24px; color: var(--gold); text-align: center; }
+      .board-ava { width: 84px; height: 84px; border-radius: 50%; border: 4px solid var(--gold); background: #c75a12; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 700; }
+      .board-name { font-size: 22px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .board-title { padding: 2px 14px; border-radius: 12px; background: var(--gold); color: var(--ink); font-size: 12px; font-weight: 700; }
+      .board-net { font-size: 40px; line-height: 1; color: var(--gold); }
+      .board-row { align-self: stretch; display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--card); color: var(--ink); }
+      .rank { width: 14px; font-size: 24px; color: var(--red); }
+      .mini { width: 36px; height: 36px; flex-shrink: 0; border-radius: 50%; background: var(--green); color: var(--card); display: flex; align-items: center; justify-content: center; font-weight: 700; }
+      .mini.third { background: #6b2e7a; }
+      .board-ava, .mini { overflow: hidden; }
+      .board-ava img, .mini img { width: 100%; height: 100%; object-fit: cover; }
+      .board-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+      .board-who strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .board-who small { font-size: 12px; color: var(--muted); }
+      .gain { font-size: 20px; color: var(--green); }
+    }
+    @media (min-width: 1024px) {
+      .content.has-board { max-width: 1040px; display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start; }
+      .has-board .rooms-col { grid-area: 1 / 1; min-width: 0; }
+      .has-board .board { grid-area: 1 / 2; margin: 0; }
+    }
+
     /* Keep the decoration clear of the room list */
     @media (min-width: 768px) and (max-width: 1023px) {
       .decor { display: none !important; }
@@ -488,11 +525,14 @@ import { LeaderboardDialogComponent } from '../../core/components/leaderboard-di
 export class LobbyComponent implements OnInit, OnDestroy {
   private boardHttp = inject(HttpClient);
   /** First place of the week, shown above the room list */
-  leader = signal<LeaderboardRow | null>(null);
+  topRows = signal<LeaderboardRow[]>([]);
+  leader = computed(() => this.topRows()[0] ?? null);
+  runnersUp = computed(() => this.topRows().slice(1, 3));
+  readonly leaderTitle = leaderTitle;
   showBoard = signal(false);
   private readonly loadLeader = this.boardHttp
     .get<LeaderboardRow[]>(`${environment.apiUrl}/leaderboard/week`)
-    .subscribe({ next: (rows) => this.leader.set(rows[0] ?? null), error: () => this.leader.set(null) });
+    .subscribe({ next: (rows) => this.topRows.set(rows), error: () => this.topRows.set([]) });
 
   private authService = inject(AuthService);
   private socketService = inject(SocketService);
@@ -524,7 +564,6 @@ export class LobbyComponent implements OnInit, OnDestroy {
   winDiagonal = false;
   allowHandsFree = false;
   roomPassword = '';
-  backgroundMusicUrl = '';
   showAdvanced = false;
   showProfile = false;
   showCreate = false;
@@ -610,7 +649,6 @@ export class LobbyComponent implements OnInit, OnDestroy {
         winVertical: this.winVertical,
         winDiagonal: this.winDiagonal,
         allowHandsFree: this.allowHandsFree,
-        backgroundMusicUrl: this.backgroundMusicUrl?.trim() || undefined,
       })
       .subscribe({
         next: (room) => {
