@@ -372,7 +372,7 @@ import { WeekBoardComponent } from '../../core/components/week-board.component';
     .leader-ava { width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; background: var(--card); color: var(--red); display: flex; align-items: center; justify-content: center; font-weight: 700; }
     .leader-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
     .leader-who strong { color: var(--gold); font-size: 16px; }
-    .leader-who small { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .leader-who small { font-size: 12px; overflow-wrap: anywhere; }
     .leader b { color: var(--gold); font-size: 20px; }
     .rooms-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
     .rooms-head h2 { font-size: 18px; }

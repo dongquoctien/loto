@@ -209,6 +209,14 @@ export class ChatService implements OnDestroy {
     }
   }
 
+  /** Tablet and desktop: the floating chat button was put away by the player. */
+  readonly fabHidden = signal(localStorage.getItem('loto_chat_fab_hidden') === '1');
+
+  setFabHidden(hidden: boolean): void {
+    this.fabHidden.set(hidden);
+    localStorage.setItem('loto_chat_fab_hidden', hidden ? '1' : '0');
+  }
+
   /** Mark chat panel as opened (resets unread count) */
   openPanel(): void {
     this.isPanelOpenSignal.set(true);

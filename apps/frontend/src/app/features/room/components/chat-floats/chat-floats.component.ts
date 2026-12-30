@@ -44,7 +44,7 @@ const LEAVE_MS = 400;
     .stk { flex: none; width: 40px; height: 40px; object-fit: contain; }
     .bub.gone { opacity: 0; transform: translateY(-18px); pointer-events: none; }
     @keyframes rise { from { opacity: 0; transform: translateY(20px) scale(.85); } }
-    @media (min-width: 1024px) { :host { display: none; } }
+    @media (min-width: 768px) { :host { display: none; } }
     @media (prefers-reduced-motion: reduce) { .bub { animation: none; transition: none; } }
   `],
 })

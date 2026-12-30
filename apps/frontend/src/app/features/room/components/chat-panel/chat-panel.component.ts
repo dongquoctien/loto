@@ -1,4 +1,4 @@
-import { Component, inject, ElementRef, ViewChild, AfterViewChecked, signal, HostListener, OnInit } from '@angular/core';
+import { Component, inject, ElementRef, ViewChild, afterRenderEffect, signal, HostListener, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { NgIcon, provideIcons } from '@ng-icons/core';
@@ -125,7 +125,7 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
                       }
                     </span>
                   }
-                  {{ message.content }}</div>
+                  <span class="msg-text">{{ message.content }}</span></div>
                   <span class="message-time">{{ formatTime(message.timestamp) }}</span>
                 </div>
               }
@@ -180,27 +180,23 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
         </div>
       }
 
-      <div class="quick-replies">
-        @for (text of quickReplies; track text) {
-          <button type="button" [disabled]="!chatService.ready()" (click)="sendQuick(text)">{{ text }}</button>
-        }
-      </div>
-
       <form class="input-area" (submit)="sendMessage($event)">
         <button type="button" class="sticker-btn" (click)="toggleStickerPicker($event)" aria-label="Sticker">
           <ng-icon name="iconoirEmoji"></ng-icon>
         </button>
-        <input
-          type="text"
+        <textarea
+          #box
+          rows="1"
           [(ngModel)]="newMessage"
           name="message"
           [placeholder]="chatService.ready() ? 'Nhắn tin...' : 'Đang kết nối lại...'"
           autocomplete="off"
           maxlength="500"
-          (input)="onTyping()"
+          (input)="onTyping(); grow()"
+          (keydown.enter)="onEnter($event)"
           (blur)="onStopTyping()"
           (focus)="closeStickerPicker()"
-        />
+        ></textarea>
         <button type="submit" class="send-btn" [disabled]="!chatService.ready() || !newMessage.trim()" aria-label="Gửi">
           <ng-icon name="iconoirSend"></ng-icon>
         </button>
@@ -208,8 +204,6 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
     </div>
   `,
   styles: [`
-    .quick-replies { display: flex; gap: 6px; padding: 6px 10px 0; overflow-x: auto; flex-shrink: 0; scrollbar-width: none; }
-    .quick-replies button { flex-shrink: 0; min-height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-size: 13px; }
     :host { display: flex; flex-direction: column; flex: 1; min-height: 0; }
     .chat-panel {
       display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative;
@@ -263,13 +257,14 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
     }
 
     .input-area {
-      display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+      display: flex; align-items: flex-end; gap: 8px; flex-shrink: 0;
       padding: 10px; border-top: 1px solid var(--line); background: var(--card);
     }
-    .input-area input {
-      flex: 1; min-width: 0; min-height: 48px; padding: 0 16px; border-radius: 24px;
-      background: var(--card); border: 1px solid var(--line); color: var(--ink); font-size: 16px;
+    .input-area textarea {
+      flex: 1; min-width: 0; min-height: 48px; height: 48px; padding: 13px 16px; border-radius: 20px; resize: none; overflow-y: hidden;
+      background: var(--card); border: 1px solid var(--line); color: var(--ink); font: inherit; font-size: 16px; line-height: 20px; scrollbar-width: thin;
     }
+    .msg-text { white-space: pre-wrap; overflow-wrap: anywhere; }
     .sticker-btn, .send-btn {
       width: 48px; height: 48px; flex-shrink: 0; border-radius: 50%;
       display: flex; align-items: center; justify-content: center; font-size: 22px;
@@ -291,7 +286,7 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
     .total-amount { font-size: 18px; white-space: nowrap; }
     .qr-section { display: flex; justify-content: center; padding: 10px; background: #fff; border-bottom: 1px solid var(--line); }
     .qr-code { width: 100%; max-width: 150px; max-height: 150px; height: auto; }
-    .payer-item { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 4px 10px; }
+    .payer-item { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 52px; padding: 6px 10px; }
     .payer-item + .payer-item { border-top: 1px solid var(--line); }
     .payer-item.clickable { cursor: pointer; }
     .payer-item.clickable:hover { background: var(--paper); }
@@ -301,7 +296,9 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
       background: var(--green); color: #fff; font-size: 11px; font-weight: 700;
     }
     .payer-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
-    .payer-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .payer-info { flex: 1 1 110px; min-width: 0; display: flex; flex-direction: column; }
+    /* In a narrow card the button or status drops to its own line instead of squeezing the name */
+    .paid-toggle, .paid-status { margin-left: auto; }
     .payer-name { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .payer-sheets { font-size: 12px; color: var(--muted); }
     .paid-toggle {
@@ -399,7 +396,7 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
     }
   `]
 })
-export class ChatPanelComponent implements AfterViewChecked, OnInit {
+export class ChatPanelComponent implements OnInit {
   @ViewChild('messagesContainer') private messagesContainer!: ElementRef;
 
   chatService = inject(ChatService);
@@ -407,6 +404,7 @@ export class ChatPanelComponent implements AfterViewChecked, OnInit {
   private stickerService = inject(StickerService);
 
   newMessage = '';
+  @ViewChild('box') private box?: ElementRef<HTMLTextAreaElement>;
   private shouldScrollToBottom = true;
   private isNearBottom = true;
   private lastMessageCount = 0;
@@ -442,21 +440,21 @@ export class ChatPanelComponent implements AfterViewChecked, OnInit {
     return this.authService.user()?.id ?? null;
   }
 
-  ngAfterViewChecked(): void {
-    const currentMessageCount = this.chatService.messages().length;
-
-    // Auto-scroll when user sends message (shouldScrollToBottom flag)
-    if (this.shouldScrollToBottom) {
-      this.scrollToBottom();
+  /**
+   * Follow new messages when the reader is at the bottom, or has just sent one. This runs once the
+   * list is in the DOM and before it is painted, however the message arrived, so nothing jumps.
+   */
+  private readonly followNewMessages = afterRenderEffect(() => {
+    const count = this.chatService.messages().length;
+    const container = this.messagesContainer?.nativeElement;
+    if (container && count > this.lastMessageCount && (this.shouldScrollToBottom || this.isNearBottom)) {
+      container.scrollTop = container.scrollHeight;
       this.shouldScrollToBottom = false;
-    }
-    // Auto-scroll when new message arrives AND user was near bottom
-    else if (currentMessageCount > this.lastMessageCount && this.isNearBottom) {
+      // A picture that sizes itself later is caught a couple of frames on
       this.scrollToBottom();
     }
-
-    this.lastMessageCount = currentMessageCount;
-  }
+    this.lastMessageCount = count;
+  });
 
   onScroll(): void {
     const container = this.messagesContainer?.nativeElement;
@@ -476,15 +474,31 @@ export class ChatPanelComponent implements AfterViewChecked, OnInit {
 
     this.chatService.sendMessage(this.newMessage);
     this.newMessage = '';
+    this.grow('');
     // Always scroll to bottom when user sends message
     this.shouldScrollToBottom = true;
   }
 
-  readonly quickReplies = ['Chúc mừng!', 'Kêu chậm thôi', 'Xui quá', 'Lẹ lên nào'];
+  /** The box grows with the text: 3 lines on a phone, 4 on a tablet, 5 with a mouse; then it scrolls. */
+  grow(value?: string): void {
+    const box = this.box?.nativeElement;
+    if (!box) return;
+    if (value !== undefined) box.value = value;
+    const lines = window.innerWidth < 768 ? 3 : matchMedia('(pointer: coarse)').matches ? 4 : 5;
+    const max = lines * 20 + 28; // line height, plus padding and border
+    box.style.height = '48px';
+    const need = box.scrollHeight + 2;
+    box.style.height = `${Math.min(max, Math.max(48, need))}px`;
+    box.style.overflowY = need > max ? 'auto' : 'hidden';
+    const list = this.messagesContainer?.nativeElement;
+    if (list && this.isNearBottom) list.scrollTop = list.scrollHeight;
+  }
 
-  sendQuick(text: string): void {
-    this.chatService.sendMessage(text);
-    this.shouldScrollToBottom = true;
+  /** With a keyboard, Enter sends and Shift+Enter breaks the line. On touch, Enter breaks the line. */
+  onEnter(event: Event): void {
+    const e = event as KeyboardEvent;
+    if (e.shiftKey || e.isComposing || matchMedia('(pointer: coarse)').matches) return;
+    this.sendMessage(e);
   }
 
   onTyping(): void {
