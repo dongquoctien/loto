@@ -258,6 +258,8 @@ form {
   }
 }
 
-/* Keep the lanterns clear of the notch; where a header bar leads the page it does this itself */
-.auth-page::before { content: ''; flex: 0 0 env(safe-area-inset-top, 0px); }
-@media (max-width: 767px) { .auth-page:has(.phone-bar)::before { display: none; } }
+/* Phones only: keep the lanterns clear of the notch (a header bar does this itself). From tablet up
+   the page is a two-column grid, where an extra child would take a cell. */
+@media (max-width: 767px) {
+  .auth-page:not(:has(.phone-bar))::before { content: ''; flex: 0 0 env(safe-area-inset-top, 0px); }
+}
