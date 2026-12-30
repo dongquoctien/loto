@@ -5,13 +5,14 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { iconoirChatBubble, iconoirSend, iconoirCheck, iconoirEmoji, iconoirNavArrowDown } from '@ng-icons/iconoir';
 import { ChatService } from '@app/core/services/chat.service';
 import { AuthService } from '@app/core/services/auth.service';
-import { StickerService, Sticker, StickerCategory } from '@app/core/services/sticker.service';
+import { StickerService } from '@app/core/services/sticker.service';
+import { StickerPickerComponent } from '../sticker-picker/sticker-picker.component';
 import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared';
 
 @Component({
   selector: 'app-chat-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule, NgIcon],
+  imports: [StickerPickerComponent, CommonModule, FormsModule, NgIcon],
   viewProviders: [provideIcons({ iconoirChatBubble, iconoirSend, iconoirCheck, iconoirEmoji, iconoirNavArrowDown })],
   template: `
     <div class="chat-panel">
@@ -152,36 +153,12 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
         </div>
       }
 
-      <!-- Sticker Picker: sheet above the input on phones, centred card from tablet up -->
       @if (showStickerPicker()) {
-        <div class="sticker-scrim" aria-hidden="true"></div>
-        <div class="sticker-picker" role="dialog" aria-label="Bảng sticker" (click)="$event.stopPropagation()">
-          <div class="sticker-categories">
-            @for (cat of stickerCategories(); track cat.id) {
-              <button
-                type="button"
-                class="category-btn"
-                [class.active]="selectedCategorySlug() === cat.slug"
-                (click)="selectCategory(cat.slug)"
-              >
-                {{ cat.name }}
-              </button>
-            }
-          </div>
-          <div class="sticker-grid">
-            @for (sticker of filteredStickers(); track sticker.stickerId) {
-              <button type="button" class="sticker-item" [disabled]="!chatService.ready()" (click)="sendSticker(sticker.stickerId)">
-                <img [src]="sticker.url" [alt]="sticker.name" loading="lazy" />
-              </button>
-            } @empty {
-              <p class="sticker-empty">Chưa có sticker nào</p>
-            }
-          </div>
-        </div>
+        <app-sticker-picker [anchor]="stickerButton" [disabled]="!chatService.ready()" (picked)="sendSticker($event)" (closed)="closeStickerPicker()"></app-sticker-picker>
       }
 
       <form class="input-area" (submit)="sendMessage($event)">
-        <button type="button" class="sticker-btn" (click)="toggleStickerPicker($event)" aria-label="Sticker">
+        <button #stickerButton type="button" class="sticker-btn" (click)="toggleStickerPicker($event)" aria-label="Sticker">
           <ng-icon name="iconoirEmoji"></ng-icon>
         </button>
         <textarea
@@ -318,46 +295,6 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
     .own-sticker .sticker-content { align-items: flex-end; }
     .sticker-image { width: 110px; height: 110px; object-fit: contain; }
 
-    /* Sticker picker */
-    .sticker-scrim { display: none; }
-    .sticker-picker {
-      position: absolute; left: 0; right: 0; bottom: 69px; z-index: 100;
-      max-height: min(360px, calc(100% - 69px));
-      display: flex; flex-direction: column; overflow: hidden;
-      background: var(--card); border-top: 4px solid var(--gold); border-radius: 22px 22px 0 0;
-      box-shadow: 0 -6px 20px rgba(42, 26, 18, 0.18);
-    }
-    .sticker-categories {
-      display: flex;
-      gap: 8px;
-      padding: 10px 10px 6px;
-      overflow-x: auto;
-      overflow-y: hidden;
-      flex-shrink: 0;
-      flex-wrap: nowrap;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: thin;
-      scrollbar-color: var(--line) transparent;
-    }
-    .sticker-categories::-webkit-scrollbar { height: 4px; }
-    .sticker-categories::-webkit-scrollbar-track { background: transparent; }
-    .sticker-categories::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }
-    .sticker-categories::-webkit-scrollbar-thumb:hover { background: var(--muted); }
-    .category-btn {
-      flex: 1 0 auto; min-width: 72px; min-height: 44px; padding: 0 16px;
-      border-radius: 22px; background: var(--paper); color: var(--ink);
-      font-size: 14px; font-weight: 700; white-space: nowrap;
-    }
-    .category-btn.active { background: var(--red); color: var(--gold); }
-    .sticker-grid {
-      flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 6px 8px 10px;
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); gap: 4px; align-content: start;
-    }
-    .sticker-item { aspect-ratio: 1; min-width: 0; min-height: 44px; padding: 2px; border-radius: 10px; }
-    .sticker-item:hover { background: var(--paper); }
-    .sticker-empty { grid-column: 1 / -1; padding: 24px 8px; text-align: center; font-size: 14px; color: var(--muted); }
-    .sticker-item img { width: 100%; height: 100%; object-fit: contain; }
-
     .scroll-to-bottom-btn {
       position: absolute; bottom: 80px; right: 12px; z-index: 50;
       width: 44px; height: 44px; border-radius: 50%; font-size: 20px;
@@ -377,16 +314,6 @@ import { ChatMessage, PaymentReportData, PaymentReportPayer } from '@loto/shared
     .rank-gold { color: #8f6a00; }
     .rank-diamond { color: #14708a; }
 
-    @media (min-width: 768px) {
-      .sticker-scrim { display: block; position: fixed; inset: 0; z-index: 1099; background: var(--overlay); }
-      .sticker-picker {
-        position: fixed; z-index: 1100; inset: 0; margin: auto;
-        width: 416px; max-width: calc(100vw - 48px);
-        height: fit-content; max-height: min(440px, calc(100dvh - 48px));
-        border-radius: 22px;
-      }
-      .sticker-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-    }
 
     /* iOS phones - limit height for devices with home indicator */
     @supports (-webkit-touch-callout: none) {
@@ -414,26 +341,10 @@ export class ChatPanelComponent implements OnInit {
 
   /** Sticker picker state */
   showStickerPicker = signal(false);
-  selectedCategorySlug = signal<string>('working');
-  stickerCategories = signal<StickerCategory[]>([]);
-
-  /** Filtered stickers based on selected category */
-  filteredStickers = signal<Sticker[]>([]);
 
   ngOnInit(): void {
-    // Load stickers from API on init
-    this.stickerService.getActiveStickers().subscribe((stickers) => {
-      // Get categories from loaded stickers
-      const categories = this.stickerService.getCategories();
-      this.stickerCategories.set(categories);
-
-      // Set default category to first one if available
-      const defaultSlug = categories.length > 0 ? categories[0].slug : 'working';
-      this.selectedCategorySlug.set(defaultSlug);
-
-      // Filter stickers by default category
-      this.filteredStickers.set(stickers.filter((s) => s.category?.slug === defaultSlug));
-    });
+    // Messages need the list to show their stickers
+    this.stickerService.getActiveStickers().subscribe();
   }
 
   get currentUserId(): number | null {
@@ -561,13 +472,6 @@ export class ChatPanelComponent implements OnInit {
   /** Close sticker picker */
   closeStickerPicker(): void {
     this.showStickerPicker.set(false);
-  }
-
-  /** Select sticker category */
-  selectCategory(categorySlug: string): void {
-    this.selectedCategorySlug.set(categorySlug);
-    const stickers = this.stickerService.stickers();
-    this.filteredStickers.set(stickers.filter((s) => s.category?.slug === categorySlug));
   }
 
   /** Send a sticker */
