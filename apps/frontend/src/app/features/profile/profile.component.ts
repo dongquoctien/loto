@@ -103,7 +103,7 @@ import { ImageCropperComponent } from './image-cropper.component';
       overflow-y: auto;
       background: var(--paper);
       color: var(--ink);
-      padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+      padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
     }
     .popup { flex: 1 0 auto; display: flex; flex-direction: column; }
     .ico-x { display: none; }

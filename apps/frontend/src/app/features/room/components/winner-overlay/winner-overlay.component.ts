@@ -278,6 +278,7 @@ interface ConfettiParticle {
       .split .actions { grid-column: 1; grid-row: 2; }
       .split .payments { grid-column: 2; grid-row: 1 / span 2; }
     }
+    @media (max-width: 767px) { .hero { padding-top: calc(20px + env(safe-area-inset-top, 0px)); } }
     @media (max-height: 700px) {
       .sticker { width: 96px; height: 96px; }
       .win-title { font-size: 22px; }

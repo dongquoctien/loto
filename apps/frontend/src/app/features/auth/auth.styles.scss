@@ -257,3 +257,7 @@ form {
     grid-template-columns: 416px 336px;
   }
 }
+
+/* Keep the lanterns clear of the notch; where a header bar leads the page it does this itself */
+.auth-page::before { content: ''; flex: 0 0 env(safe-area-inset-top, 0px); }
+@media (max-width: 767px) { .auth-page:has(.phone-bar)::before { display: none; } }

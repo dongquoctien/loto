@@ -17,7 +17,7 @@ import { RoomEntity } from '../room/entities/room.entity';
 import { ChatService } from '../room/chat.service';
 import { TicketService } from '../ticket/ticket.service';
 import { UserService } from '../user/user.service';
-import { WinType, LineDetails, getWaitingNumbers, TicketData, ChatSendPayload, ChatMessagePayload, ChatTypingPayload, PaymentTogglePaidPayload, PaymentReportData } from '@loto/shared';
+import { WinType, LineDetails, getWaitingLines, TicketData, ChatSendPayload, ChatMessagePayload, ChatTypingPayload, PaymentTogglePaidPayload, PaymentReportData } from '@loto/shared';
 import { StickerService } from '../sticker/sticker.service';
 
 interface AuthenticatedSocket extends Socket {
@@ -276,6 +276,7 @@ export class GameGateway
 
   /** sessionId -> userId -> how many numbers that player is waiting for */
   private nearWinCounts = new Map<number, Map<number, number>>();
+  private nearWinLines = new Map<number, Set<string>>();
   private nearWinQueues = new Map<number, Promise<void>>();
 
   @SubscribeMessage('room:join')
@@ -1148,6 +1149,7 @@ export class GameGateway
     this.stopAutoCall(sessionId);
     this.autoCallWanted.delete(sessionId);
     this.nearWinCounts.delete(sessionId);
+    this.nearWinLines.delete(sessionId);
     this.nearWinQueues.delete(sessionId);
   }
 
@@ -1359,6 +1361,7 @@ export class GameGateway
 
     for (const [userId, sheetIds] of userSheets) {
       let count = 0;
+      let newLine = false;
       if (!state.penalizedPlayers.has(userId)) {
         const tickets: TicketData[] = [];
         const marked = new Map<number, Set<number>>();
@@ -1375,10 +1378,20 @@ export class GameGateway
             marked.set(ticket.id, await this.gameService.getMarkedNumbersForTicket(sessionId, userId, ticket.id));
           }
         }
-        count = getWaitingNumbers(tickets, calledSet, marked, enabledWinTypes).length;
+        const lines = getWaitingLines(tickets, calledSet, marked, enabledWinTypes);
+        count = new Set(lines.map((line) => line.missingNumber)).size;
+
+        // A line is announced once: unticking and ticking it again is not news
+        let seen = this.nearWinLines.get(sessionId);
+        if (!seen) this.nearWinLines.set(sessionId, (seen = new Set()));
+        for (const { key } of lines) {
+          if (seen.has(`${userId}:${key}`)) continue;
+          seen.add(`${userId}:${key}`);
+          newLine = true;
+        }
       }
 
-      if (count === (counts.get(userId) ?? 0)) continue;
+      if (!newLine && count === (counts.get(userId) ?? 0)) continue;
       counts.set(userId, count);
 
       const user = await this.userService.findById(userId);
@@ -1387,6 +1400,7 @@ export class GameGateway
         displayName: user.displayName || user.username,
         avatarUrl: user.avatarUrl,
         nearWinCount: count,
+        newLine,
       });
     }
   }
