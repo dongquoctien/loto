@@ -57,6 +57,8 @@ const hit = (a: Rect, b: Rect, pad = 4) =>
         type="button"
         class="fab"
         [class.drag]="dragging()"
+        [class.glide]="gliding()"
+        [style.visibility]="placed() ? null : 'hidden'"
         [style.left.px]="pos().x"
         [style.top.px]="pos().y"
         [attr.aria-expanded]="open()"
@@ -108,8 +110,9 @@ const hit = (a: Rect, b: Rect, pad = 4) =>
   `,
   styles: [`
     :host { display: contents; }
-    .fab { position: fixed; z-index: 195; width: 60px; height: 60px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--red); color: var(--gold); border: 3px solid var(--gold); box-shadow: 0 6px 16px rgba(42, 26, 18, .4); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: left .2s, top .2s; }
-    .fab.drag { transition: none; transform: scale(1.1); cursor: grabbing; z-index: 960; }
+    .fab { position: fixed; z-index: 195; width: 60px; height: 60px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--red); color: var(--gold); border: 3px solid var(--gold); box-shadow: 0 6px 16px rgba(42, 26, 18, .4); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    .fab.glide { transition: left .2s, top .2s; }
+    .fab.drag { transform: scale(1.1); cursor: grabbing; z-index: 960; }
     .fab svg { width: 28px; height: 28px; pointer-events: none; }
     .badge { position: absolute; top: -7px; right: -7px; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px; background: var(--gold); color: var(--ink); border: 2px solid var(--card); font-size: 13px; font-weight: 700; line-height: 20px; }
     .peek { position: fixed; z-index: 194; max-width: 260px; min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 6px 14px; border: 0; border-radius: 999px; background: rgba(42, 26, 18, .9); color: var(--card); font: inherit; font-size: 13px; cursor: pointer; animation: rise .25s; }
@@ -127,7 +130,7 @@ const hit = (a: Rect, b: Rect, pad = 4) =>
     .hide-zone { position: fixed; z-index: 950; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 18px 34px; border-radius: 999px; border: 2px dashed var(--card); background: rgba(42, 26, 18, .85); color: var(--card); font-weight: 700; }
     .hide-zone.over { background: var(--red); border-color: var(--gold); }
     @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
-    @media (prefers-reduced-motion: reduce) { .fab, .peek, .panel { animation: none; transition: none; } }
+    @media (prefers-reduced-motion: reduce) { .fab.glide, .peek, .panel { animation: none; transition: none; } }
   `],
 })
 export class ChatFabComponent implements OnChanges {
@@ -149,6 +152,10 @@ export class ChatFabComponent implements OnChanges {
   menu = signal<{ x: number; y: number } | null>(null);
   dragging = signal(false);
   overHide = signal(false);
+  /** The button stays unseen until it has its spot, so it never flies in from a corner. */
+  placed = signal(false);
+  /** It only slides when the player moves it; the room re-laying itself out moves it at once. */
+  gliding = signal(false);
   peek = signal<{ name: string; text: string } | null>(null);
 
   /** Height as a share of the free edge: 0 at the top, 1 at the bottom. */
@@ -158,6 +165,7 @@ export class ChatFabComponent implements OnChanges {
   private longPress?: ReturnType<typeof setTimeout>;
   private peekTimer?: ReturnType<typeof setTimeout>;
   private settle?: ReturnType<typeof setTimeout>;
+  private glideTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
     const destroyRef = inject(DestroyRef);
@@ -195,6 +203,7 @@ export class ChatFabComponent implements OnChanges {
       clearTimeout(this.longPress);
       clearTimeout(this.peekTimer);
       clearTimeout(this.settle);
+      clearTimeout(this.glideTimer);
       if (this.open()) this.chat.closePanel();
     });
   }
@@ -211,6 +220,8 @@ export class ChatFabComponent implements OnChanges {
 
   @HostListener('document:keydown.escape')
   onEscape() {
+    // The sticker window closes itself first
+    if (document.querySelector('app-chat-fab .sticker-picker')) return;
     if (this.menu()) this.menu.set(null);
     else if (this.open()) this.close();
   }
@@ -279,6 +290,7 @@ export class ChatFabComponent implements OnChanges {
     this.side.set(this.pos().x + SIZE / 2 < window.innerWidth / 2 ? 'l' : 'r');
     this.frac = bottom > top ? Math.min(1, Math.max(0, (this.pos().y - top) / (bottom - top))) : 1;
     this.save();
+    this.glide();
     this.place();
   }
 
@@ -306,6 +318,7 @@ export class ChatFabComponent implements OnChanges {
     this.frac = frac;
     this.menu.set(null);
     this.save();
+    this.glide();
     this.place();
   }
 
@@ -322,7 +335,14 @@ export class ChatFabComponent implements OnChanges {
     else return;
     e.preventDefault();
     this.save();
+    this.glide();
     this.place();
+  }
+
+  private glide() {
+    this.gliding.set(true);
+    clearTimeout(this.glideTimer);
+    this.glideTimer = setTimeout(() => this.gliding.set(false), 300);
   }
 
   private openMenuAt(x: number, y: number) {
@@ -379,6 +399,7 @@ export class ChatFabComponent implements OnChanges {
       }
     }
     this.pos.set({ x: at.x, y: at.y });
+    this.placed.set(true);
     if (this.open()) this.placePanel(at, top, floor);
   }
 
