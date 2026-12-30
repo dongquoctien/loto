@@ -214,6 +214,14 @@ interface Room {
                 </div>
               </div>
 
+              <button type="button" class="hands-row" role="switch" [attr.aria-checked]="allowHandsFree" [class.on]="allowHandsFree" (click)="allowHandsFree = !allowHandsFree">
+                <span class="hands-text">
+                  <b>Cho phép rảnh tay</b>
+                  <small>{{ allowHandsFree ? 'Máy đánh số giúp ai muốn. Mỗi người tự bật hoặc tắt trong ván.' : 'Ai cũng tự dò và đánh số.' }}</small>
+                </span>
+                <span class="sw" aria-hidden="true"></span>
+              </button>
+
               <div class="call-options" [class.open]="showAdvanced">
                 <div class="form-group">
                   <span class="label">Giọng kêu</span>
@@ -256,14 +264,6 @@ interface Room {
                   <div class="chips">
                     <button type="button" class="chip" [class.active]="winHorizontal" [attr.aria-pressed]="winHorizontal" (click)="winHorizontal = !winHorizontal">
                       Hàng ngang
-                    </button>
-                  </div>
-                </div>
-                <div class="form-group">
-                  <span class="label">Chế độ chơi</span>
-                  <div class="chips">
-                    <button type="button" class="chip" [class.active]="allowHandsFree" [attr.aria-pressed]="allowHandsFree" (click)="allowHandsFree = !allowHandsFree">
-                      Cho phép Rảnh Tay
                     </button>
                   </div>
                 </div>
@@ -412,6 +412,18 @@ interface Room {
       border-radius: 22px; background: var(--paper); color: var(--ink); font-size: 14px; font-weight: 700;
     }
     .chip.active { background: var(--red); color: var(--gold); }
+    .hands-row {
+      display: flex; align-items: center; gap: 10px; width: 100%; flex-shrink: 0; text-align: left; color: var(--ink);
+      padding: 8px 12px; min-height: 60px; border: 2px solid var(--line); border-radius: var(--radius-card); background: var(--card);
+    }
+    .hands-row.on { border-color: var(--gold); background: var(--gold-soft); }
+    .hands-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .hands-text b { font-size: 14px; }
+    .hands-text small { font-size: 11px; line-height: 16px; min-height: 32px; color: var(--muted); }
+    .sw { position: relative; flex-shrink: 0; width: 46px; height: 26px; border-radius: 13px; background: #cbbfa8; }
+    .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left 0.15s; }
+    .hands-row.on .sw { background: var(--green); }
+    .hands-row.on .sw::after { left: 23px; }
     .field-hint { display: block; margin-top: 4px; font-size: 12px; color: var(--red); }
     .field-hint.center { text-align: center; }
     .expand-btn {

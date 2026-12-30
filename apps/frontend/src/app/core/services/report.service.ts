@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { PersonalReport, RoomReport } from '@loto/shared';
+import { PersonalReport, RoomReport, SettlementPayment } from '@loto/shared';
 import { environment } from '../../../environments/environment';
 import { catchError, of, Subscription, tap } from 'rxjs';
 
@@ -68,6 +68,32 @@ export class ReportService {
     this.clearReports();
     this.loadPersonalReport(roomCode);
     this.loadRoomReport(roomCode);
+  }
+
+  /** New figures without blanking the ones on screen. */
+  refresh(roomCode: string): void {
+    const url = `${environment.apiUrl}/rooms/${roomCode}/report`;
+    this.personalRequest?.unsubscribe();
+    this.personalRequest = this.http.get<PersonalReport>(`${url}/personal`).subscribe({
+      next: (report) => {
+        this.personalReportSignal.set(report);
+        this.loadingSignal.set(false);
+      },
+      error: () => this.loadingSignal.set(false),
+    });
+    this.roomRequest?.unsubscribe();
+    this.roomRequest = this.http.get<RoomReport>(`${url}/room`).subscribe({
+      next: (report) => this.roomReportSignal.set(report),
+      error: () => undefined,
+    });
+  }
+
+  reportPayment(roomCode: string, toUserId: number) {
+    return this.http.post<SettlementPayment>(`${environment.apiUrl}/rooms/${roomCode}/payments`, { toUserId });
+  }
+
+  answerPayment(roomCode: string, id: number, answer: 'confirm' | 'reject' | 'cancel') {
+    return this.http.post<SettlementPayment>(`${environment.apiUrl}/rooms/${roomCode}/payments/${id}/${answer}`, {});
   }
 
   clearReports(): void {

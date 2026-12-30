@@ -1250,6 +1250,10 @@ export class GameGateway
     }
   }
 
+  notifyPayment(userId: number, payload: { roomCode: string; payment: unknown }): void {
+    this.server.to(userChannel(userId)).emit('payment:settlement', payload);
+  }
+
   @SubscribeMessage('payment:toggle-paid')
   async handlePaymentTogglePaid(
     @ConnectedSocket() client: AuthenticatedSocket,
@@ -1405,17 +1409,18 @@ export class GameGateway
     this.stopAutoCall(sessionId);
 
     const timer = setInterval(() => {
-      // An exception in a timer would take the whole server down
-      try {
+      // Queued behind the room's other actions: a Kinh still being checked must stop this call
+      this.inRoom(roomId, async () => {
+        if (this.autoCallTimers.get(sessionId) !== timer) return;
         if (this.gameService.getState(sessionId).status !== 'active') {
           this.stopAutoCall(sessionId);
           return;
         }
         this.callAndBroadcastNumber(sessionId, roomId);
-      } catch (error) {
+      }).catch((error) => {
         this.logger.warn(`Auto-call for session ${sessionId} stopped: ${error}`);
         this.stopAutoCall(sessionId);
-      }
+      });
     }, Math.max(1, intervalSeconds || 0) * 1000);
 
     this.autoCallTimers.set(sessionId, timer);

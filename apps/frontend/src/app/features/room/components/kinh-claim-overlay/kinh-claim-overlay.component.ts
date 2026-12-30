@@ -1,4 +1,4 @@
-import { Component, Input } from '@angular/core';
+import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { KinhClaimOverlayItem } from '@loto/shared';
 
@@ -50,6 +50,14 @@ import { KinhClaimOverlayItem } from '@loto/shared';
           </div>
         }
 
+        @if (canClaim) {
+          <div class="late">
+            <p><b>Bạn cũng trúng?</b> Hô ngay trước khi chủ phòng duyệt.</p>
+            <ng-content></ng-content>
+            <button type="button" class="t-btn outline peek" (click)="peek.emit()">Xem tờ của tôi</button>
+          </div>
+        }
+
         <div class="waiting">
           <span class="spinner"></span>
           Chủ phòng đang dò vé. Tạm ngưng kêu số.
@@ -58,6 +66,8 @@ import { KinhClaimOverlayItem } from '@loto/shared';
     </div>
   `,
   styles: [`
+    .late { display: flex; flex-direction: column; gap: 8px; width: 100%; margin: 8px 0; font-size: 13px; text-align: center; }
+    .peek { min-height: 44px; }
     .kinh-backdrop { z-index: 2000; justify-content: center; align-items: center; padding: 20px; animation: fadeIn 0.3s ease-out; }
     .kinh-card {
       width: 100%; max-width: 380px; max-height: 88dvh; border-radius: 22px;
@@ -105,6 +115,9 @@ import { KinhClaimOverlayItem } from '@loto/shared';
   `],
 })
 export class KinhClaimOverlayComponent {
+  /** I hold tickets and have not claimed yet */
+  @Input() canClaim = false;
+  @Output() peek = new EventEmitter<void>();
   @Input() claims: KinhClaimOverlayItem[] = [];
 
   getWinTypeLabel(type: string): string {

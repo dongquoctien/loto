@@ -28,7 +28,7 @@ import { ReportService } from '../../core/services/report.service';
 import { checkAllWins, getWaitingNumbers, TicketData as SharedTicketData } from '@loto/shared';
 import { environment } from '../../../environments/environment';
 
-import { KinhClaimOverlayItem, KinhVerifyClaimItem, ChallengeParticipant, ChallengeResultPayload } from '@loto/shared';
+import { KinhClaimOverlayItem, KinhVerifyClaimItem, ChallengeParticipant, ChallengeResultPayload, SettlementPayment } from '@loto/shared';
 import { TicketDisplayComponent } from './components/ticket-display/ticket-display.component';
 import { SheetDisplayComponent } from './components/sheet-display/sheet-display.component';
 import { SheetSelectorComponent } from './components/sheet-selector/sheet-selector.component';
@@ -222,7 +222,7 @@ interface SheetInfo {
                 <ng-icon [name]="soundEnabled() ? 'iconoirSoundHigh' : 'iconoirSoundOff'"></ng-icon>
               </button>
             }
-            <button class="hbtn book" (click)="openReportDialog()" title="Báo cáo thống kê">Sổ</button>
+            <button class="hbtn book" [class.has-due]="hasDue()" (click)="openReportDialog()" title="Báo cáo thống kê">Sổ</button>
           </header>
 
           <!-- Full call history: after a game, and while the owner checks a claim -->
@@ -345,7 +345,7 @@ interface SheetInfo {
               </div>
             }
 
-            @if (gameStatus() === 'active' && !isPenalized() && myTickets().length > 0) {
+            @if ((gameStatus() === 'active' || canLateKinh()) && !isPenalized() && myTickets().length > 0) {
               <app-play-assist
                 [waiting]="waitingNumbers()"
                 [detail]="waitingDetail()"
@@ -390,7 +390,7 @@ interface SheetInfo {
                     [ownerName]="ownerDisplayName()"
                     [calledNumbers]="calledNumbers()"
                     [markedCells]="markedCells()"
-                    [interactive]="gameStatus() === 'active'"
+                    [interactive]="gameStatus() === 'active' || canLateKinh()"
                     [winHighlightCells]="winHighlightCells()"
                     [showHints]="hintEnabled()"
                     [waitingNumbers]="waitingNumbers()"
@@ -401,7 +401,7 @@ interface SheetInfo {
             }
 
             <!-- Kinh Button (desktop inline) -->
-            @if (gameStatus() === 'active' && !isPenalized() && myTickets().length > 0) {
+            @if ((gameStatus() === 'active' || canLateKinh()) && !isPenalized() && myTickets().length > 0) {
               <div class="inline-kinh">
                 <app-kinh-button
                   [ownedTickets]="myTickets()"
@@ -533,7 +533,7 @@ interface SheetInfo {
           @if (gameStatus() === 'preparing' && isOwner()) {
             <button class="t-btn bar-main bar-start" (click)="startGame()">Bắt đầu ván<small>{{ readyCount().ready }}/{{ readyCount().total }} sẵn sàng</small></button>
           }
-          @if (gameStatus() === 'active' && !isPenalized() && myTickets().length > 0) {
+          @if ((gameStatus() === 'active' || canLateKinh()) && !isPenalized() && myTickets().length > 0) {
             <div class="bar-kinh">
               <app-kinh-button
                 [ownedTickets]="myTickets()"
@@ -627,6 +627,32 @@ interface SheetInfo {
         }
       }
 
+      @if (paymentNotices().length > 0) {
+        <div class="pay-stack">
+          @for (notice of paymentNotices().slice(0, 3); track notice.id + notice.status) {
+            <div class="pay-notice" role="alert">
+              <img src="/stickers/tet/li-xi.svg" alt="" />
+              <div class="pay-text">
+                <strong>{{ noticeTitle(notice) }}</strong>
+                <span>{{ noticeText(notice) }}</span>
+              </div>
+              <div class="pay-acts">
+                @if (notice.status === 'pending') {
+                  <button type="button" class="pay-yes" (click)="answerNotice(notice, 'confirm')">Đã nhận</button>
+                }
+                <button type="button" class="pay-close" aria-label="Ẩn thông báo" (click)="dropNotice(notice.id)">✕</button>
+              </div>
+              <i class="pay-timer" [class.long]="notice.status === 'pending'" (animationend)="dropNotice(notice.id)"></i>
+            </div>
+          }
+          @if (paymentNotices().length > 3) {
+            <button type="button" class="pay-more" (click)="openLedgerFromNotice()">
+              Còn {{ paymentNotices().length - 3 }} thông báo nữa · Xem sổ
+            </button>
+          }
+        </div>
+      }
+
       @if (toastMessage()) {
         <div class="app-toast" role="alert">{{ toastMessage() }}</div>
       }
@@ -669,7 +695,26 @@ interface SheetInfo {
 
       <!-- Kinh Claim Overlay (non-owner players) -->
       @if (kinhClaims().length > 0 && !isOwner() && !challengeActive()) {
-        <app-kinh-claim-overlay [claims]="kinhClaims()"></app-kinh-claim-overlay>
+        @if (!claimPeek()) {
+          <app-kinh-claim-overlay [claims]="kinhClaims()" [canClaim]="canLateKinh()" (peek)="claimPeek.set(true)">
+            @if (canLateKinh()) {
+              <app-kinh-button
+                [ownedTickets]="myTickets()"
+                [calledNumbers]="calledNumbers()"
+                [markedCells]="markedCells()"
+                [winHorizontal]="room()?.winHorizontal ?? true"
+                [winVertical]="room()?.winVertical ?? false"
+                [winDiagonal]="room()?.winDiagonal ?? false"
+                [disabled]="!synced()"
+                (kinhClaimed)="onKinhClaimed($event)">
+              </app-kinh-button>
+            }
+          </app-kinh-claim-overlay>
+        } @else {
+          <button type="button" class="peek-bar" (click)="claimPeek.set(false)">
+            {{ kinhClaims()[0].displayName }} đang chờ dò · bạn trúng thì bấm KINH · Xem lại
+          </button>
+        }
       }
 
       <!-- Challenge Overlay -->
@@ -711,9 +756,22 @@ interface SheetInfo {
                 [highlightNumber]="highlightCalledNumber()">
               </app-called-numbers-header>
             </div>
+            @if (canLateKinh()) {
+              <app-kinh-button
+                class="owner-kinh"
+                [ownedTickets]="myTickets()"
+                [calledNumbers]="calledNumbers()"
+                [markedCells]="markedCells()"
+                [winHorizontal]="room()?.winHorizontal ?? true"
+                [winVertical]="room()?.winVertical ?? false"
+                [winDiagonal]="room()?.winDiagonal ?? false"
+                [disabled]="!synced()"
+                (kinhClaimed)="onKinhClaimed($event)">
+              </app-kinh-button>
+            }
             <div class="verify-actions">
               @if (verifyClaims().length === 1) {
-                <button type="button" class="t-btn green verify-approve" [disabled]="!synced()" (click)="approveKinh(verifyClaims()[0].userId)">Vé đúng</button>
+                <button type="button" class="t-btn green verify-approve" [disabled]="!synced() || approveWait() > 0" (click)="approveKinh(verifyClaims()[0].userId)">Vé đúng{{ approveWait() > 0 ? ' (' + approveWait() + ')' : '' }}</button>
                 <button type="button" class="t-btn outline verify-reject" [disabled]="!synced()" (click)="rejectKinh(verifyClaims()[0].userId)">Vé sai</button>
               } @else {
                 <button type="button" class="t-btn verify-challenge" [disabled]="!synced()" (click)="startChallenge()">Thử thách</button>
@@ -738,7 +796,7 @@ interface SheetInfo {
 
       <!-- Report Dialog -->
       @if (showReportDialog()) {
-        <app-report-dialog (close)="closeReportDialog()"></app-report-dialog>
+        <app-report-dialog [roomCode]="room()!.roomCode" (nudge)="sendNudge($event)" (answered)="dropNotice($event)" (close)="closeReportDialog()"></app-report-dialog>
       }
 
       <!-- Room Not Found Popup -->
@@ -897,6 +955,29 @@ interface SheetInfo {
     .auto-state { font-size: 11px; color: var(--muted); white-space: nowrap; }
     .invite-price { font-size: 13px; color: var(--muted); }
 
+    .peek-bar { position: fixed; left: 8px; right: 8px; top: 68px; z-index: 1900; min-height: 48px; padding: 6px 12px; border-radius: 14px; background: var(--red); color: var(--gold); border: 2px solid var(--gold); font-weight: 700; font-size: 13px; }
+    .owner-kinh { display: block; padding: 0 0 8px; }
+    .pay-stack { position: fixed; left: 8px; right: 8px; top: 8px; z-index: 2100; max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+    .pay-stack > * { pointer-events: auto; }
+    .pay-notice {
+      position: relative; overflow: hidden; flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 8px 6px 10px 8px;
+      background: var(--card); color: var(--ink); border: 2px solid var(--gold); border-radius: 14px;
+      box-shadow: 0 10px 24px rgba(42, 26, 18, 0.3); animation: pay-in 0.35s ease-out;
+    }
+    .pay-notice img { width: 36px; height: 36px; flex-shrink: 0; }
+    .pay-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12px; line-height: 16px; }
+    .pay-text strong { font-size: 13px; color: var(--red); }
+    .pay-acts { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+    .pay-acts button { min-width: 36px; min-height: 40px; border-radius: 20px; font-weight: 700; font-size: 13px; color: var(--muted); }
+    .pay-acts .pay-yes { padding: 0 12px; background: var(--green); color: var(--card); white-space: nowrap; }
+    .pay-timer { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--gold); transform-origin: left; animation: pay-out 6s linear forwards; }
+    .pay-timer.long { animation-duration: 8s; }
+    .pay-notice:active .pay-timer { animation-play-state: paused; }
+    .pay-more { align-self: center; padding: 6px 14px; border-radius: 16px; background: var(--ink); color: var(--card); font-size: 12px; font-weight: 700; }
+    @keyframes pay-in { from { transform: translateY(-120%); } }
+    @keyframes pay-out { to { transform: scaleX(0); } }
+    .has-due { position: relative; }
+    .has-due::after { content: ''; position: absolute; top: -4px; right: -4px; width: 14px; height: 14px; border-radius: 50%; background: #e8321f; border: 2px solid var(--card); }
     .app-toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 1500; max-width: 90%; width: max-content; background: var(--ink); color: var(--card); border-radius: 12px; padding: 10px 16px; font-size: 14px; font-weight: 600; }
     .offline-banner { position: fixed; left: 0; right: 0; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 260; display: flex; flex-direction: column; align-items: center; padding: 8px 12px; background: var(--ink); color: var(--card); font-size: 13px; }
 
@@ -1043,6 +1124,62 @@ export class RoomComponent implements OnInit, OnDestroy {
 
   // Report dialog state
   showReportDialog = signal(false);
+  /** Alerts wait in line: several people can pay at the same moment */
+  paymentNotices = signal<SettlementPayment[]>([]);
+
+  /** A newer state of the same transfer takes its place in the line. */
+  private queueNotice(payment: SettlementPayment): void {
+    this.paymentNotices.update((list) =>
+      list.some((n) => n.id === payment.id)
+        ? list.map((n) => (n.id === payment.id ? payment : n))
+        : [...list, payment],
+    );
+  }
+
+  dropNotice(id: number): void {
+    this.paymentNotices.update((list) => list.filter((n) => n.id !== id));
+  }
+
+  /** The ledger lists every transfer with its own buttons, so the alerts can go. */
+  openLedgerFromNotice(): void {
+    this.paymentNotices.set([]);
+    this.openReportDialog();
+  }
+  /** A transfer to me is waiting for my answer: dot on the ledger button */
+  hasDue = computed(() => {
+    const report = this.reportService.personalReport();
+    return !!report?.payments.some((p) => p.status === 'pending' && p.toUserId === report.userId);
+  });
+
+  noticeTitle(p: SettlementPayment): string {
+    if (p.status === 'pending') return `${p.fromName} chuyển cho bạn!`;
+    if (p.status === 'confirmed') return `${p.toName} đã nhận tiền ✓`;
+    if (p.status === 'rejected') return `${p.toName} chưa thấy tiền`;
+    return `${p.fromName} đã hoàn tác`;
+  }
+
+  noticeText(p: SettlementPayment): string {
+    const amount = p.amount.toLocaleString('vi-VN') + 'đ';
+    if (p.status === 'pending') return `${amount} · kiểm tra tài khoản nhé`;
+    if (p.status === 'confirmed') return `${amount} đã trừ khỏi sổ`;
+    if (p.status === 'rejected') return `${amount} vẫn còn trong sổ`;
+    return `${amount} không còn chờ xác nhận`;
+  }
+
+  answerNotice(p: SettlementPayment, answer: 'confirm'): void {
+    const code = this.room()?.roomCode;
+    if (!code) return;
+    this.dropNotice(p.id);
+    this.reportService.answerPayment(code, p.id, answer).subscribe({
+      next: () => this.reportService.refresh(code),
+      error: (err) => this.showToast(err.error?.message || 'Chưa xác nhận được'),
+    });
+  }
+
+  sendNudge(content: string): void {
+    const code = this.room()?.roomCode;
+    if (code) this.socketService.emit('chat:send', { roomCode: code, content });
+  }
 
   // Leave confirmation dialog state
   showLeaveDialog = signal(false);
@@ -1128,6 +1265,40 @@ export class RoomComponent implements OnInit, OnDestroy {
   kinhClaimantUserIds = signal<number[]>([]);
   kinhClaims = signal<KinhClaimOverlayItem[]>([]);
   verifyClaims = signal<KinhVerifyClaimItem[]>([]);
+  /** The claim popup is folded away so the player can check their own sheet */
+  claimPeek = signal(false);
+  /** Seconds the owner waits after the first claim, so a second winner can still claim */
+  approveWait = signal(0);
+  private approveTimer: ReturnType<typeof setInterval> | null = null;
+  /** Someone else has claimed, the check is not finished, and I have not claimed yet */
+  canLateKinh = computed(() => {
+    const me = this.authService.user()?.id;
+    return (
+      this.gameStatus() === 'paused_for_kinh' &&
+      !this.challengeActive() &&
+      !this.isPenalized() &&
+      this.myTickets().length > 0 &&
+      !!me &&
+      this.kinhClaimantUserIds().length > 0 &&
+      !this.kinhClaimantUserIds().includes(me)
+    );
+  });
+
+  private trackClaims(count: number): void {
+    if (count === 0) {
+      this.claimPeek.set(false);
+      this.approveWait.set(0);
+    }
+    if (count !== 1 || this.approveTimer || this.approveWait() > 0) return;
+    this.approveWait.set(5);
+    this.approveTimer = setInterval(() => {
+      this.approveWait.update((v) => Math.max(0, v - 1));
+      if (this.approveWait() === 0 && this.approveTimer) {
+        clearInterval(this.approveTimer);
+        this.approveTimer = null;
+      }
+    }, 1000);
+  }
   highlightCalledNumber = signal<number | null>(null);
 
   // Challenge state
@@ -1519,6 +1690,9 @@ export class RoomComponent implements OnInit, OnDestroy {
         this.winHighlightCells.set(new Set());
         this.highlightCalledNumber.set(null);
 
+        // So the ledger button can show a transfer waiting for me
+        this.reportService.refresh(data.room.roomCode);
+
         // Restore hands-free mode preference if room allows it
         if (data.room.allowHandsFree) {
           this.handsFreeMode.set(this.getHandsFreePreference());
@@ -1734,6 +1908,17 @@ export class RoomComponent implements OnInit, OnDestroy {
         this.gameStatus.set('finished');
       });
 
+    // A transfer to or from me was reported or answered
+    this.socketService
+      .on<{ roomCode: string; payment: SettlementPayment }>('payment:settlement')
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(({ roomCode, payment }) => {
+        if (roomCode !== this.room()?.roomCode) return;
+        this.queueNotice(payment);
+        this.reportService.refresh(roomCode);
+        this.audioService.play('mark');
+      });
+
     // Game paused (kinh claim or owner manual pause)
     this.socketService
       .on<{ reason?: string }>('game:paused')
@@ -1752,6 +1937,7 @@ export class RoomComponent implements OnInit, OnDestroy {
       .pipe(takeUntil(this.destroy$))
       .subscribe(() => {
         this.gameStatus.set('active');
+        this.trackClaims(0);
         this.kinhClaimantUserIds.set([]);
         this.kinhClaims.set([]);
         this.verifyClaims.set([]);
@@ -1770,6 +1956,7 @@ export class RoomComponent implements OnInit, OnDestroy {
       .on<{ claims: KinhClaimOverlayItem[] }>('kinh:claims-updated')
       .pipe(takeUntil(this.destroy$))
       .subscribe((data) => {
+        if (this.kinhClaims().length === 0) this.trackClaims(data.claims.length);
         this.kinhClaims.set(data.claims);
         this.kinhClaimantUserIds.set(data.claims.map(c => c.userId));
 
@@ -1787,7 +1974,9 @@ export class RoomComponent implements OnInit, OnDestroy {
       .on<{ claims: KinhVerifyClaimItem[] }>('kinh:verify-request')
       .pipe(takeUntil(this.destroy$))
       .subscribe((data) => {
+        if (this.verifyClaims().length === 0) this.trackClaims(data.claims.length);
         this.verifyClaims.set(data.claims);
+        this.kinhClaimantUserIds.set(data.claims.map((c) => c.userId));
 
         // Ensure gameStatus is paused_for_kinh when we receive verify request
         // (fixes race condition when owner claims KINH themselves - events may arrive out of order)
@@ -2200,6 +2389,10 @@ export class RoomComponent implements OnInit, OnDestroy {
   }
 
   approveKinh(userId: number) {
+    if (this.approveWait() > 0) {
+      this.showToast(`Đợi ${this.approveWait()} giây cho người khác kịp hô`);
+      return;
+    }
     const sid = this.sessionId();
     if (sid) {
       this.socketService.emit('kinh:approve', { sessionId: sid, userId });
@@ -2379,7 +2572,7 @@ export class RoomComponent implements OnInit, OnDestroy {
    */
   private checkAutoKinh() {
     if (this.isPenalized()) return;
-    if (this.gameStatus() !== 'active') return;
+    if (this.gameStatus() !== 'active' && !this.canLateKinh()) return;
 
     const room = this.room();
     if (!room) return;

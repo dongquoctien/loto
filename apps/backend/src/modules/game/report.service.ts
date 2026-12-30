@@ -1,4 +1,4 @@
-import { Injectable, Inject, forwardRef } from '@nestjs/common';
+import { BadRequestException, Injectable, Inject, forwardRef } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { GameSessionEntity } from './entities/game-session.entity';
@@ -11,7 +11,11 @@ import {
   RoomReport,
   PlayerDebt,
   RoomReportPlayer,
+  SettlementPayment,
+  SettlementStatus,
 } from '@loto/shared';
+import { In } from 'typeorm';
+import { SettlementPaymentEntity } from './entities/settlement-payment.entity';
 
 @Injectable()
 export class ReportService {
@@ -26,7 +30,62 @@ export class ReportService {
     private roomService: RoomService,
     @InjectRepository(UserEntity)
     private userRepo: Repository<UserEntity>,
+    @InjectRepository(SettlementPaymentEntity)
+    private paymentRepo: Repository<SettlementPaymentEntity>,
   ) {}
+
+  /** One report at a time per room, so two taps cannot both create the same transfer. */
+  private paymentQueues = new Map<number, Promise<unknown>>();
+
+  /** The payer reports a transfer. The amount is whatever they still owe that person. */
+  async reportPayment(roomId: number, fromUserId: number, toUserId: number) {
+    const run = async (): Promise<SettlementPayment> => {
+      const report = await this.getPersonalReport(fromUserId, roomId);
+      if (report.payments.some((p) => p.status === 'pending' && p.fromUserId === fromUserId && p.toUserId === toUserId)) {
+        throw new BadRequestException('Bạn đã báo chuyển rồi, đang chờ xác nhận');
+      }
+      const sum = (debts: PlayerDebt[]) =>
+        debts.filter((d) => d.userId === toUserId).reduce((total, d) => total + d.amount, 0);
+      let owed = sum(report.iOwe) - sum(report.owedToMe);
+      for (const p of report.payments) {
+        if (p.status !== 'confirmed') continue;
+        if (p.fromUserId === fromUserId && p.toUserId === toUserId) owed -= p.amount;
+        if (p.fromUserId === toUserId && p.toUserId === fromUserId) owed += p.amount;
+      }
+      if (owed <= 0) throw new BadRequestException('Bạn không còn nợ người này');
+
+      const saved = await this.paymentRepo.save({ roomId, fromUserId, toUserId, amount: owed, status: 'pending' as const });
+      return this.findPayment(saved.id);
+    };
+    const next = (this.paymentQueues.get(roomId) ?? Promise.resolve()).then(run, run);
+    this.paymentQueues.set(roomId, next.catch(() => undefined));
+    return next;
+  }
+
+  /** The receiver confirms or denies a transfer; the payer may take it back. */
+  async answerPayment(roomId: number, paymentId: number, userId: number, status: SettlementStatus) {
+    const who = status === 'cancelled' ? { fromUserId: userId } : { toUserId: userId };
+    const result = await this.paymentRepo.update({ id: paymentId, roomId, status: 'pending', ...who }, { status });
+    if (!result.affected) throw new BadRequestException('Khoản này không còn chờ xác nhận');
+    return this.findPayment(paymentId);
+  }
+
+  private async findPayment(id: number): Promise<SettlementPayment> {
+    const payment = await this.paymentRepo.findOneByOrFail({ id });
+    return (await this.withNames([payment]))[0];
+  }
+
+  private async withNames(payments: SettlementPaymentEntity[]): Promise<SettlementPayment[]> {
+    const ids = [...new Set(payments.flatMap((p) => [p.fromUserId, p.toUserId]))];
+    const users = ids.length ? await this.userRepo.findBy({ id: In(ids) }) : [];
+    const name = (id: number) => {
+      const user = users.find((u) => u.id === id);
+      return user?.displayName || user?.username || `User ${id}`;
+    };
+    return payments.map(({ id, fromUserId, toUserId, amount, status }) => ({
+      id, fromUserId, toUserId, amount, status, fromName: name(fromUserId), toName: name(toUserId),
+    }));
+  }
 
   async getPersonalReport(
     userId: number,
@@ -127,9 +186,18 @@ export class ReportService {
         if (user) {
           debt.displayName = user.displayName || user.username;
           debt.avatarUrl = user.avatarUrl;
+          debt.qrCodeUrl = user.qrCodeUrl;
         }
       }
     }
+
+    const payments = await this.paymentRepo.find({
+      where: [
+        { roomId, fromUserId: userId, status: In(['pending', 'confirmed']) },
+        { roomId, toUserId: userId, status: In(['pending', 'confirmed']) },
+      ],
+      order: { id: 'ASC' },
+    });
 
     return {
       userId,
@@ -141,6 +209,7 @@ export class ReportService {
         (a, b) => b.amount - a.amount,
       ),
       iOwe: Array.from(iOweMap.values()).sort((a, b) => b.amount - a.amount),
+      payments: await this.withNames(payments),
     };
   }
 
@@ -211,6 +280,15 @@ export class ReportService {
           stats.totalProfit -= sheetsOwned * sessionPrice;
         }
       }
+    }
+
+    // Money already confirmed as received no longer counts as owed
+    for (const payment of await this.paymentRepo.findBy({ roomId, status: 'confirmed' })) {
+      const from = playerStats.get(payment.fromUserId);
+      const to = playerStats.get(payment.toUserId);
+      if (!from || !to) continue;
+      from.totalProfit += payment.amount;
+      to.totalProfit -= payment.amount;
     }
 
     // Fetch user details

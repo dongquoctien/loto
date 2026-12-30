@@ -1,7 +1,17 @@
-import { Component, HostListener, output, signal, computed, inject } from '@angular/core';
+import { Component, HostListener, input, output, signal, computed, inject } from '@angular/core';
+import { SettlementPayment } from '@loto/shared';
 import { ReportService } from '../../../../core/services/report.service';
 import { AuthService } from '../../../../core/services/auth.service';
-import { netByCounterpart, settle } from './settlement';
+import { CounterpartLine, netByCounterpart, settle } from './settlement';
+
+interface LedgerLine extends CounterpartLine {
+  qrCodeUrl: string | null;
+  /** Confirmed transfers: positive when I paid them, negative when they paid me */
+  paid: number;
+  /** A transfer still waiting for the receiver: mine to them, or theirs to me */
+  sent: SettlementPayment | null;
+  received: SettlementPayment | null;
+}
 
 type TabType = 'personal' | 'room';
 
@@ -47,32 +57,73 @@ const AVATAR_COLORS = ['#6a4c93', '#1f5d3a', '#1f4e79', '#c75a12', '#9e1b16'];
             @if (reportService.personalReport(); as report) {
               <div class="side">
                 <div class="hero">
-                  <span class="hero-label">{{ heroLabel(report.gamesPlayed, report.totalProfit) }}</span>
-                  <span class="hero-value t-num">{{ signed(report.totalProfit) }}</span>
+                  <span class="hero-label">{{ heroLabel(report.gamesPlayed, outstanding()) }}</span>
+                  <span class="hero-value t-num">{{ signed(outstanding()) }}</span>
                   <span class="hero-sub">Thắng {{ report.totalWins }} · Thua {{ report.totalLosses }}</span>
                 </div>
               </div>
 
               <div class="main">
+                @if (actionError()) {
+                  <p class="note warn" role="alert">{{ actionError() }}</p>
+                }
                 @for (line of myLines(); track line.userId) {
-                  <div class="row t-card">
-                    @if (line.avatarUrl) {
-                      <img [src]="line.avatarUrl" alt="" class="av" />
-                    } @else {
-                      <span class="av" [style.background]="color(line.userId)">{{ initial(line.displayName) }}</span>
-                    }
-                    <div class="who">
-                      <span class="name">{{ line.displayName }}</span>
-                      <span class="sub">Ăn {{ money(line.owedToMe) }} ({{ line.owedToMeCount }} tờ) · nợ {{ money(line.iOwe) }} ({{ line.iOweCount }} ván)</span>
+                  <div class="person t-card">
+                    <div class="row">
+                      @if (line.avatarUrl) {
+                        <img [src]="line.avatarUrl" alt="" class="av" />
+                      } @else {
+                        <span class="av" [style.background]="color(line.userId)">{{ initial(line.displayName) }}</span>
+                      }
+                      <div class="who">
+                        <span class="name">{{ line.displayName }}</span>
+                        @if (line.sent) {
+                          <span class="sub">Đã báo chuyển {{ money(line.sent.amount) }} · chờ xác nhận</span>
+                        } @else if (line.received) {
+                          <span class="sub">Báo đã chuyển cho bạn {{ money(line.received.amount) }}</span>
+                        } @else if (line.net === 0 && line.paid !== 0) {
+                          <span class="sub">{{ line.paid > 0 ? 'Bạn đã trả đủ' : 'Bạn đã nhận đủ' }}</span>
+                        } @else {
+                          <span class="sub">Bạn nợ {{ money(line.iOwe) }} · được ăn {{ money(line.owedToMe) }}</span>
+                        }
+                      </div>
+                      <span class="amount t-num" [class.plus]="line.net > 0" [class.minus]="line.net < 0">{{ line.net === 0 ? 'Xong ✓' : signed(line.net) }}</span>
                     </div>
-                    <span class="amount t-num" [class.plus]="line.net > 0" [class.minus]="line.net < 0">{{ signed(line.net) }}</span>
+                    @if (line.received) {
+                      <div class="acts">
+                        <button type="button" class="act green" [disabled]="busy()" (click)="answer(line.received, 'confirm')">✓ Đã nhận</button>
+                        <button type="button" class="act plain" [disabled]="busy()" (click)="answer(line.received, 'reject')">Chưa thấy</button>
+                      </div>
+                    }
+                    @if (line.sent) {
+                      <div class="acts">
+                        @if (line.qrCodeUrl) {
+                          <button type="button" class="act outline" (click)="qrLineId.set(line.userId)">Xem lại QR</button>
+                        }
+                        <button type="button" class="act plain" [disabled]="busy()" (click)="answer(line.sent, 'cancel')">Hoàn tác</button>
+                      </div>
+                    } @else if (line.net < 0) {
+                      @if (line.qrCodeUrl) {
+                        <div class="acts">
+                          <button type="button" class="act gold" (click)="qrLineId.set(line.userId)">▦ QR chuyển cho {{ line.displayName }}</button>
+                        </div>
+                      } @else {
+                        <p class="noqr">{{ line.displayName }} chưa tải mã QR</p>
+                        <div class="acts">
+                          <button type="button" class="act outline" [disabled]="nudged().has(line.userId)" (click)="remind(line)">
+                            {{ nudged().has(line.userId) ? 'Đã nhắc ✓' : 'Nhắc trong chat' }}
+                          </button>
+                          <button type="button" class="act plain" [disabled]="busy()" (click)="markSent(line)">Tôi đã trả</button>
+                        </div>
+                      }
+                    }
                   </div>
                 } @empty {
                   <div class="state"><p>Chưa có dữ liệu thống kê. Hãy chơi một vài ván!</p></div>
                 }
                 @if (myLines().length > 0) {
-                  <p class="note">Dòng xanh: họ đưa bạn. Dòng đỏ: bạn đưa họ.</p>
-                  <p class="note">Tính trên mọi ván đã xong, chưa trừ khoản đã đánh dấu trả trong chat.</p>
+                  <p class="note">Dòng đỏ: bạn đưa họ. Dòng xanh: họ đưa bạn.</p>
+                  <p class="note">Khoản được trừ khi người nhận bấm "Đã nhận".</p>
                 }
               </div>
             }
@@ -112,7 +163,7 @@ const AVATAR_COLORS = ['#6a4c93', '#1f5d3a', '#1f4e79', '#c75a12', '#9e1b16'];
                       </div>
                     }
                     <p class="note">Chuyển theo danh sách này thay cho mục "Của tôi", đừng trả cả hai.</p>
-                    <p class="note">Tính trên mọi ván đã xong, chưa trừ khoản đã đánh dấu trả trong chat.</p>
+                    <p class="note">Đã trừ các khoản người nhận xác nhận.</p>
                   }
                 </section>
               } @else {
@@ -122,6 +173,25 @@ const AVATAR_COLORS = ['#6a4c93', '#1f5d3a', '#1f4e79', '#c75a12', '#9e1b16'];
           }
         </div>
       </div>
+
+      @if (qrLine(); as line) {
+        <div class="qr-back" (click)="closeQr($event)">
+          <div class="qr-sheet" role="dialog" aria-modal="true" aria-label="Mã QR chuyển tiền">
+            <h3>Chuyển cho {{ line.displayName }}</h3>
+            <span class="qr-amount t-num">{{ money(qrAmount(line)) }}</span>
+            <img [src]="line.qrCodeUrl" alt="Mã QR của {{ line.displayName }}" class="qr-img" />
+            <p class="note">Lưu ảnh rồi mở app ngân hàng, chọn quét QR từ thư viện ảnh.<br />Nhớ nhập số tiền {{ money(qrAmount(line)) }}.</p>
+            <div class="acts">
+              <button type="button" class="act gold" (click)="saveQr(line)">Lưu ảnh QR</button>
+              <button type="button" class="act outline" (click)="copyAmount(line)">{{ copied() ? 'Đã chép ✓' : 'Chép số tiền' }}</button>
+            </div>
+            @if (!line.sent) {
+              <button type="button" class="act red wide" [disabled]="busy()" (click)="markSent(line)">Tôi đã chuyển</button>
+            }
+            <button type="button" class="act plain wide" (click)="qrLineId.set(null)">Đóng</button>
+          </div>
+        </div>
+      }
      </div>
     </div>
   `,
@@ -131,7 +201,27 @@ const AVATAR_COLORS = ['#6a4c93', '#1f5d3a', '#1f4e79', '#c75a12', '#9e1b16'];
       display: flex; flex-direction: column;
       background: var(--paper); color: var(--ink);
     }
-    .popup { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .popup { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .person { flex-shrink: 0; display: flex; flex-direction: column; }
+    .acts { display: flex; gap: 8px; padding: 0 12px 10px; }
+    .act { flex: 1; min-height: 44px; border-radius: 22px; font-weight: 700; font-size: 13px; padding: 0 10px; }
+    .act:disabled { opacity: 0.55; }
+    .act.gold { background: var(--gold); color: var(--ink); }
+    .act.red { background: var(--red); color: var(--gold); }
+    .act.green { background: var(--green); color: var(--card); }
+    .act.outline { background: var(--card); color: var(--red); border: 2px solid var(--red); }
+    .act.plain { color: var(--muted); }
+    .act.wide { flex: none; width: 100%; }
+    .noqr { margin: 0 12px 8px; padding: 8px; border-radius: 10px; background: var(--paper); color: var(--muted); font-size: 12px; text-align: center; }
+    .qr-back { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; justify-content: flex-end; background: var(--overlay); }
+    .qr-sheet {
+      display: flex; flex-direction: column; align-items: center; gap: 8px; max-height: 100%; overflow-y: auto;
+      padding: 14px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--card);
+      border-top: 4px solid var(--gold); border-radius: 22px 22px 0 0;
+    }
+    .qr-sheet .acts { width: 100%; padding: 0; }
+    .qr-amount { font-size: 36px; line-height: 1.1; color: var(--red); }
+    .qr-img { width: min(240px, 70vw); max-height: 34vh; object-fit: contain; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
     .ico-x { display: none; }
     .page-header { flex-shrink: 0; min-height: 64px; }
     .page-header h2 { font-size: 22px; white-space: nowrap; }
@@ -203,6 +293,8 @@ const AVATAR_COLORS = ['#6a4c93', '#1f5d3a', '#1f4e79', '#c75a12', '#9e1b16'];
         overflow: hidden; border-radius: 22px; background: var(--paper); box-shadow: 0 24px 60px rgba(42, 26, 18, 0.35);
       }
       .page-header { min-height: 56px; }
+      .qr-back { justify-content: center; align-items: center; padding: 16px; }
+      .qr-sheet { width: min(360px, 100%); border-radius: 22px; }
       .back-btn { order: 3; }
       .ico-back { display: none; }
       .ico-x { display: block; }
@@ -222,7 +314,17 @@ const AVATAR_COLORS = ['#6a4c93', '#1f5d3a', '#1f4e79', '#c75a12', '#9e1b16'];
   `],
 })
 export class ReportDialogComponent {
+  roomCode = input.required<string>();
   close = output<void>();
+  nudge = output<string>();
+  /** A transfer was answered here, so its alert is out of date */
+  answered = output<number>();
+
+  qrLineId = signal<number | null>(null);
+  busy = signal(false);
+  copied = signal(false);
+  actionError = signal('');
+  nudged = signal(new Set<number>());
 
   onBackdrop(event: Event): void {
     if (event.target === event.currentTarget) this.close.emit();
@@ -230,7 +332,73 @@ export class ReportDialogComponent {
 
   @HostListener('document:keydown.escape')
   onEscape() {
-    this.close.emit();
+    if (this.qrLineId() !== null) this.qrLineId.set(null);
+    else this.close.emit();
+  }
+
+  closeQr(event: Event): void {
+    if (event.target === event.currentTarget) this.qrLineId.set(null);
+  }
+
+  qrAmount(line: LedgerLine): number {
+    return line.sent?.amount ?? Math.abs(line.net);
+  }
+
+  markSent(line: LedgerLine): void {
+    this.act(this.reportService.reportPayment(this.roomCode(), line.userId));
+  }
+
+  answer(payment: SettlementPayment, answer: 'confirm' | 'reject' | 'cancel'): void {
+    this.answered.emit(payment.id);
+    this.act(this.reportService.answerPayment(this.roomCode(), payment.id, answer));
+  }
+
+  private act(request: ReturnType<typeof this.reportService.reportPayment>): void {
+    this.busy.set(true);
+    this.actionError.set('');
+    const done = () => {
+      this.busy.set(false);
+      this.qrLineId.set(null);
+      this.reportService.refresh(this.roomCode());
+    };
+    request.subscribe({
+      next: done,
+      error: (err) => {
+        this.actionError.set(err.error?.message || 'Chưa làm được, bạn thử lại nhé');
+        done();
+      },
+    });
+  }
+
+  remind(line: LedgerLine): void {
+    this.nudge.emit(`${line.displayName} ơi, tải mã QR lên (Hồ sơ) để mình chuyển ${this.money(line.net)} nhé!`);
+    this.nudged.update((set) => new Set(set).add(line.userId));
+  }
+
+  /** On a phone the share sheet offers "save image"; elsewhere the file is downloaded. */
+  async saveQr(line: LedgerLine): Promise<void> {
+    try {
+      const blob = await (await fetch(line.qrCodeUrl!)).blob();
+      const file = new File([blob], `qr-${line.displayName}.${blob.type.split('/')[1] || 'png'}`, { type: blob.type });
+      if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file] });
+        return;
+      }
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(file);
+      link.download = file.name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') window.open(line.qrCodeUrl!, '_blank');
+    }
+  }
+
+  copyAmount(line: LedgerLine): void {
+    navigator.clipboard?.writeText(String(this.qrAmount(line))).then(() => {
+      this.copied.set(true);
+      setTimeout(() => this.copied.set(false), 2000);
+    });
   }
 
   reportService = inject(ReportService);
@@ -239,10 +407,29 @@ export class ReportDialogComponent {
 
   myId = computed(() => this.authService.user()?.id ?? this.reportService.personalReport()?.userId ?? null);
 
-  myLines = computed(() => {
+  myLines = computed<LedgerLine[]>(() => {
     const report = this.reportService.personalReport();
-    return report ? netByCounterpart(report.owedToMe, report.iOwe) : [];
+    if (!report) return [];
+    const me = report.userId;
+    return netByCounterpart(report.owedToMe, report.iOwe).map((line) => {
+      const mine = report.payments.filter((p) => p.toUserId === line.userId && p.fromUserId === me);
+      const theirs = report.payments.filter((p) => p.fromUserId === line.userId && p.toUserId === me);
+      const confirmed = (list: SettlementPayment[]) =>
+        list.filter((p) => p.status === 'confirmed').reduce((total, p) => total + p.amount, 0);
+      return {
+        ...line,
+        net: line.net + confirmed(mine) - confirmed(theirs),
+        paid: confirmed(mine) - confirmed(theirs),
+        qrCodeUrl: report.iOwe.find((d) => d.userId === line.userId)?.qrCodeUrl ?? null,
+        sent: mine.find((p) => p.status === 'pending') ?? null,
+        received: theirs.find((p) => p.status === 'pending') ?? null,
+      };
+    });
   });
+
+  outstanding = computed(() => this.myLines().reduce((total, line) => total + line.net, 0));
+
+  qrLine = computed(() => this.myLines().find((l) => l.userId === this.qrLineId() && l.qrCodeUrl) ?? null);
 
   settlement = computed(() =>
     settle((this.reportService.roomReport()?.players ?? []).map((p) => ({ userId: p.userId, net: p.totalProfit })))

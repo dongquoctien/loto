@@ -41,6 +41,9 @@ if [ "$(echo "select count(*) from information_schema.tables where table_schema=
   docker rmi loto-seed >/dev/null
 fi
 
+# Table added after the first release; production never syncs the schema
+sql < src/migrations/2026_12_30_settlement_payments.sql
+
 docker compose up -d --wait
 
 # Nightly database dump, seven kept.
