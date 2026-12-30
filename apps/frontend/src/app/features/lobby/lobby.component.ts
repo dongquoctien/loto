@@ -307,6 +307,9 @@ interface Room {
     .wide-only { display: none !important; }
 
     .lobby-header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
       grid-template-areas: 'brand user' 'join join';
