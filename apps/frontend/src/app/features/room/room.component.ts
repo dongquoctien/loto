@@ -88,11 +88,13 @@ interface SheetInfo {
   colorGroup: string;
   tickets: TicketData[];
 }
+import { ChatFloatsComponent } from './components/chat-floats/chat-floats.component';
 
 @Component({
   selector: 'app-room',
   standalone: true,
   imports: [
+    ChatFloatsComponent,
     CommonModule,
     FormsModule,
     NgIcon,
@@ -461,9 +463,6 @@ interface SheetInfo {
                 </div>
               }
             }
-            @if (lastChat(); as last) {
-              <button type="button" class="chat-line" (click)="openPlayerTab('chat')"><b>{{ last.senderName }}</b><span>{{ last.content || 'đã gửi một sticker' }}</span></button>
-            }
           </div>
 
           <!-- Desktop Sidebar (Controls + Ready + Player List) -->
@@ -527,6 +526,16 @@ interface SheetInfo {
             <strong>Đang kết nối lại...</strong>
             <span>Tạm khóa KINH và chat. Vé và số đã đánh vẫn được giữ.</span>
           </div>
+        }
+
+        @if (room(); as r) {
+          <app-chat-floats
+            [roomCode]="r.roomCode"
+            [myId]="currentUserId()"
+            [max]="gameStatus() === 'preparing' || gameStatus() === 'finished' ? 3 : 2"
+            [colorOf]="floatColor"
+            (open)="openPlayerTab('chat')">
+          </app-chat-floats>
         }
 
         <!-- Mobile Bottom Bar -->
@@ -923,10 +932,6 @@ interface SheetInfo {
     .room-body > * { min-width: 0; }
     .game-area { display: flex; flex-direction: column; gap: 10px; }
     .invite-qr { width: 132px; height: 132px; border-radius: 10px; }
-    .chat-line { display: flex; align-items: baseline; gap: 8px; min-height: 40px; padding: 8px 14px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); color: var(--ink); font-size: 13px; text-align: left; }
-    .chat-line b { flex-shrink: 0; }
-    .chat-line span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    @media (min-width: 1024px) { .chat-line { display: none; } }
     .odds-title { margin-top: 8px; }
     .odds-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
     .odds-name { width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1033,25 +1038,23 @@ interface SheetInfo {
     .wait-dim, .wait-alert { position: fixed; pointer-events: none; }
     .wait-dim { inset: 0; z-index: 240; background: var(--overlay); animation: fadeIn .15s ease-out; }
     .wait-dim svg { width: 100%; height: 100%; fill: var(--gold); opacity: .22; }
-    .wait-dim g { animation: spin 14s linear infinite; }
-    .wait-alert { z-index: 600; top: 46%; left: 0; right: 0; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px 16px; background: var(--red); color: var(--card); border-block: 7px solid var(--gold); text-align: center; animation: slam .3s cubic-bezier(.34, 1.56, .64, 1); }
+    .wait-dim g { animation: spin 9s linear infinite; }
+    .wait-alert { z-index: 600; top: 46%; left: 0; right: 0; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px 16px; background: var(--red); color: var(--card); border-block: 8px solid var(--gold); text-align: center; animation: slam .3s cubic-bezier(.34, 1.56, .64, 1); }
     .wait-alert .ava { width: 80px; height: 80px; font-size: 28px; }
     .wait-alert .name { font-size: 28px; text-transform: uppercase; overflow-wrap: anywhere; }
     .wait-alert .shout { font-size: 40px; color: var(--gold); }
-    .wait-alert .times { font-size: 104px; line-height: 1; color: var(--gold); text-shadow: 0 5px 0 var(--red-deep); }
+    .wait-alert .times { font-size: 110px; line-height: 1; color: var(--gold); text-shadow: 0 6px 0 var(--red-deep); animation: waitShake .5s ease-in-out .3s infinite; }
     @keyframes fadeIn { from { opacity: 0; } }
     @keyframes slam { from { transform: translateY(-50%) scale(.7); opacity: 0; } }
     /* Tablet and desktop: a centred card that shakes, over a plain dim */
     @media (min-width: 768px) {
       .wait-dim svg { display: none; }
-      .wait-alert { top: 50%; left: 50%; right: auto; width: 640px; max-width: calc(100vw - 32px); transform: translate(-50%, -50%); padding: 18px 0 20px; gap: 6px; border-block-width: 8px; animation: popIn .3s cubic-bezier(.34, 1.56, .64, 1), waitShake .45s linear .3s infinite; }
+      .wait-alert { top: 50%; left: 50%; right: auto; width: 640px; max-width: calc(100vw - 32px); transform: translate(-50%, -50%); padding: 18px 0 20px; gap: 6px; animation: popIn .3s cubic-bezier(.34, 1.56, .64, 1); }
       .wait-alert .ava { width: 84px; height: 84px; }
       .wait-alert .name { font-size: 30px; }
-      .wait-alert .times { font-size: 110px; animation: waitBeat .6s ease-in-out infinite; }
-    }
+          }
     @keyframes popIn { from { scale: .7; opacity: 0; } }
-    @keyframes waitShake { 25% { rotate: -1.2deg; } 75% { rotate: 1.2deg; } }
-    @keyframes waitBeat { 50% { scale: 1.14; } }
+    @keyframes waitShake { 25% { rotate: -5deg; } 75% { rotate: 5deg; } }
     @media (prefers-reduced-motion: reduce) {
       .wait-dim, .wait-dim g, .wait-alert, .wait-alert .times { animation: none; }
     }
@@ -1267,6 +1270,7 @@ export class RoomComponent implements OnInit, OnDestroy {
   // UI state (mobile)
   copiedRoomCode = signal(false);
   showPlayerSheet = signal(false);
+  readonly floatColor = (userId: number) => this.avatarColor(userId);
   showControlsSheet = signal(false);
 
   // Sidebar expanded state (desktop/tablet)
@@ -1503,7 +1507,6 @@ export class RoomComponent implements OnInit, OnDestroy {
   });
 
   /** The newest thing somebody said, for the line under the sheets */
-  lastChat = computed(() => [...this.chatService.messages()].reverse().find((m) => m.type !== 'system') ?? null);
 
   openSummary() {
     this.closeReportDialog();
