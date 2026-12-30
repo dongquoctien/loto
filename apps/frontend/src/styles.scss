@@ -263,7 +263,10 @@ a:hover {
 /* ===== Shared pieces of the theme ===== */
 .t-header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--red); color: var(--card); }
 /* Phones: the full-screen header runs under the notch */
-@media (max-width: 767px) { .t-header { padding-top: calc(10px + env(safe-area-inset-top, 0px)); } }
+@media (max-width: 767px) {
+  .t-header { padding-top: calc(10px + env(safe-area-inset-top, 0px)); }
+  .t-header.phone-bar { position: sticky; top: 0; z-index: 50; }
+}
 .t-title { font-family: var(--font-head); font-weight: 400; }
 .t-num { font-family: var(--font-num); font-weight: 700; font-variant-numeric: tabular-nums; }
 .t-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-card); }

@@ -519,11 +519,13 @@ interface SheetInfo {
         <!-- Mobile Bottom Bar -->
         <div class="mobile-bottom-bar">
           <button class="bar-btn" (click)="openPlayerTab('chat')">
-            <ng-icon name="iconoirChatBubble"></ng-icon>
+            <span class="bar-ico">
+              <ng-icon name="iconoirChatBubble"></ng-icon>
+              @if (chatService.hasUnread()) {
+                <span class="unread-badge">{{ chatService.unreadCount() > 99 ? '99+' : chatService.unreadCount() }}</span>
+              }
+            </span>
             <span>Chat</span>
-            @if (chatService.hasUnread()) {
-              <span class="unread-badge">{{ chatService.unreadCount() > 99 ? '99+' : chatService.unreadCount() }}</span>
-            }
           </button>
           @if (gameStatus() === 'preparing' && !isOwner() && myTickets().length > 0) {
             <button class="t-btn bar-main" [class.gold]="isCurrentUserReady()" (click)="toggleReady()">
@@ -993,8 +995,19 @@ interface SheetInfo {
     .wait-alert .times { font-size: 104px; line-height: 1; color: var(--gold); text-shadow: 0 5px 0 var(--red-deep); }
     @keyframes fadeIn { from { opacity: 0; } }
     @keyframes slam { from { transform: translateY(-50%) scale(.7); opacity: 0; } }
+    /* Tablet and desktop: a centred card that shakes, over a plain dim */
+    @media (min-width: 768px) {
+      .wait-dim svg { display: none; }
+      .wait-alert { top: 50%; left: 50%; right: auto; width: 640px; max-width: calc(100vw - 32px); transform: translate(-50%, -50%); padding: 18px 0 20px; gap: 6px; border-block-width: 8px; animation: popIn .3s cubic-bezier(.34, 1.56, .64, 1), waitShake .45s linear .3s infinite; }
+      .wait-alert .ava { width: 84px; height: 84px; }
+      .wait-alert .name { font-size: 30px; }
+      .wait-alert .times { font-size: 110px; animation: waitBeat .6s ease-in-out infinite; }
+    }
+    @keyframes popIn { from { scale: .7; opacity: 0; } }
+    @keyframes waitShake { 25% { rotate: -1.2deg; } 75% { rotate: 1.2deg; } }
+    @keyframes waitBeat { 50% { scale: 1.14; } }
     @media (prefers-reduced-motion: reduce) {
-      .wait-dim, .wait-dim g, .wait-alert { animation: none; }
+      .wait-dim, .wait-dim g, .wait-alert, .wait-alert .times { animation: none; }
     }
 
     .wait-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--paper); }
@@ -1013,7 +1026,8 @@ interface SheetInfo {
     .mobile-bottom-bar { position: fixed; bottom: 0; left: 0; right: 0; z-index: 250; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 8px max(8px, env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line); }
     .bar-btn { flex: 1 0 56px; position: relative; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; white-space: nowrap; border-radius: 16px; }
     .bar-btn ng-icon { font-size: 22px; }
-    .unread-badge { position: absolute; top: 0; right: 4px; min-width: 18px; height: 18px; padding: 0 5px; background: var(--red); color: var(--card); font-size: 10px; border-radius: 9px; display: flex; align-items: center; justify-content: center; }
+    .bar-ico { position: relative; display: inline-flex; }
+    .unread-badge { position: absolute; top: -6px; left: 14px; min-width: 18px; height: 18px; padding: 0 5px; background: var(--red); color: var(--card); font-size: 10px; border-radius: 9px; display: flex; align-items: center; justify-content: center; }
     .bar-main { flex: 100 1 0; min-width: 0; padding: 4px 10px; font-size: 15px; line-height: 1.25; }
     .bar-start { flex-direction: column; gap: 0; white-space: nowrap; }
     .bar-start small { font: 500 11px/1.3 var(--font-body); }
