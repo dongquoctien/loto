@@ -25,6 +25,7 @@ interface ConfettiParticle {
 }
 import { PersonalReport, PlayerDebt } from '@loto/shared';
 import { ReportService } from '../../../../core/services/report.service';
+import { NoticeService } from '../../../../core/services/notice.service';
 
 @Component({
   selector: 'app-winner-overlay',
@@ -313,6 +314,7 @@ import { ReportService } from '../../../../core/services/report.service';
   `],
 })
 export class WinnerOverlayComponent implements OnInit, OnDestroy {
+  private notices = inject(NoticeService);
   @ViewChild('confettiCanvas', { static: true }) canvasRef!: ElementRef<HTMLCanvasElement>;
 
   @Input() winner: {
@@ -612,7 +614,7 @@ export class WinnerOverlayComponent implements OnInit, OnDestroy {
 
     } catch (error) {
       console.error('Failed to create report image:', error);
-      alert('Không thể tạo ảnh báo cáo.');
+      this.notices.show({ title: 'Chưa tạo được ảnh', message: 'Không thể tạo ảnh báo cáo, bạn thử lại sau nhé.', picture: 'xui-qua' });
     } finally {
       this.copyingQr.set(false);
     }

@@ -2,9 +2,11 @@ import { HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { catchError, throwError } from 'rxjs';
 import { AuthService } from '../services/auth.service';
+import { NoticeService } from '../services/notice.service';
 
 export const jwtInterceptor: HttpInterceptorFn = (req, next) => {
   const authService = inject(AuthService);
+  const notices = inject(NoticeService);
   const token = authService.getToken();
 
   if (token) {
@@ -19,7 +21,7 @@ export const jwtInterceptor: HttpInterceptorFn = (req, next) => {
     catchError((error) => {
       // Handle 401 Unauthorized - token expired or invalid
       if (error.status === 401 && authService.isLoggedIn()) {
-        alert('Phiên đăng nhập hết hạn, vui lòng đăng nhập lại');
+        notices.sessionExpired();
         authService.logout();
       }
       return throwError(() => error);
