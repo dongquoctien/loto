@@ -88,6 +88,7 @@ interface SheetInfo {
 }
 import { ChatFloatsComponent } from './components/chat-floats/chat-floats.component';
 import { ChatFabComponent } from './components/chat-fab/chat-fab.component';
+import { NoticeService } from '../../core/services/notice.service';
 
 @Component({
   selector: 'app-room',
@@ -1190,6 +1191,7 @@ import { ChatFabComponent } from './components/chat-fab/chat-fab.component';
   `],
 })
 export class RoomComponent implements OnInit, OnDestroy {
+  private notices = inject(NoticeService);
   private destroy$ = new Subject<void>();
   private route = inject(ActivatedRoute);
   private router = inject(Router);
@@ -2336,7 +2338,7 @@ export class RoomComponent implements OnInit, OnDestroy {
       .subscribe((data) => {
         this.leaving = true;
         this.answerLeave(false);
-        alert(data.reason);
+        this.notices.show({ title: 'Bạn đã rời phòng', message: data.reason, picture: 'xui-qua' });
         this.router.navigate(['/lobby']);
       });
 
@@ -2429,7 +2431,7 @@ export class RoomComponent implements OnInit, OnDestroy {
       this.showToast('Đã chép link mời, dán cho bạn bè nhé!');
     } catch {
       // Clipboard is unavailable on plain http (LAN play): show the link to copy by hand.
-      window.prompt('Chép link này gửi bạn bè:', link);
+      this.notices.show({ title: 'Mời bạn bè', message: 'Chép link này gửi cho bạn bè nhé.', picture: 'li-xi', copy: link });
     }
   }
 

@@ -1,11 +1,13 @@
-import { Injectable, OnDestroy } from '@angular/core';
+import { Injectable, OnDestroy, inject } from '@angular/core';
 import { io, Socket } from 'socket.io-client';
 import { Observable, Subject, BehaviorSubject, takeUntil } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AuthService } from './auth.service';
+import { NoticeService } from './notice.service';
 
 @Injectable({ providedIn: 'root' })
 export class SocketService implements OnDestroy {
+  private notices = inject(NoticeService);
   private socket: Socket | null = null;
   private destroy$ = new Subject<void>();
   /** Times in a row the server has dropped us without accepting the token */
@@ -131,7 +133,7 @@ export class SocketService implements OnDestroy {
   private expireSession(): void {
     this.rejections = 0;
     this.authService.logout(); // disconnects this socket
-    alert('Phiên đăng nhập hết hạn, vui lòng đăng nhập lại');
+    this.notices.sessionExpired();
   }
 
   disconnect(): void {
